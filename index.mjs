@@ -302,6 +302,7 @@ export function createMonitor(options = {}) {
 
   function snapshot() {
     const endTime = running ? performance.now() : stoppedAt;
+    const pendingLateMs = running ? Math.max(0, endTime - expected) : 0;
     const eluNow = running ? performance.eventLoopUtilization() : eluEnd;
     const util = (active) => {
       let ms = 0;
@@ -322,7 +323,7 @@ export function createMonitor(options = {}) {
       thresholdsMs: { ...thresholds },
       delay: {
         probes: delay.probes,
-        pendingLateMs: running ? round(Math.max(0, endTime - expected)) : 0,
+        pendingLateMs: round(pendingLateMs),
         maxLateMs: round(delay.max),
         meanLateMs: delay.probes ? round(delay.sum / delay.probes) : 0,
         atOrAbove: { ...over },
@@ -355,7 +356,7 @@ export function createMonitor(options = {}) {
         events: signals.map((s) => ({ ...s })),
       },
     };
-    state.findings = analyze(state, config);
+    state.findings = analyze(state, config, pendingLateMs);
     state.caveats = [...CAVEATS];
     return state;
   }
@@ -373,7 +374,7 @@ const CAVEATS = Object.freeze([
   "Check config.defaulted against your actual worker and platform limits.",
 ]);
 
-function analyze(st, config) {
+function analyze(st, config, pendingLateMs) {
   const out = [];
   const add = (level, code, message, action, evidence = {}) =>
     out.push({ level, code, message, action, evidence });
@@ -431,11 +432,13 @@ function analyze(st, config) {
       "Use a shorter observation or larger retention settings to see more history.",
       { ...st.dropped },
     );
-  if (st.delay.pendingLateMs >= t.block)
+  if (pendingLateMs >= t.block)
     add(
       "caveat",
       "pending-probe",
-      "A timer is already overdue. Its final delay is still unknown.",
+      pendingLateMs >= t.lockAtRisk
+        ? "An overdue timer has already reached the renewal margin. Its final delay is still unknown."
+        : "A timer is already overdue. Its final delay is still unknown.",
       "Take another snapshot when the loop has resumed, or call stop.",
       { pendingLateMs: st.delay.pendingLateMs },
     );
@@ -459,15 +462,15 @@ function analyze(st, config) {
       review,
       { count, thresholdMs, maxLateMs: st.delay.maxLateMs },
     );
-  } else if (a.block)
+  } else if (a.block && pendingLateMs < t.lockAtRisk)
     add(
       "info",
       "delays-below-lock-risk",
-      "Recorded delays stayed below the configured renewal margin. Other delays can still affect a lock.",
+      "Completed probes stayed below the configured renewal margin. Other delays can still affect a lock.",
       "Check the queue and host if callbacks were slow.",
       { count: a.block, thresholdMs: t.lockAtRisk, maxLateMs: st.delay.maxLateMs },
     );
-  else if (!short && st.delay.probes && st.delay.pendingLateMs < t.block)
+  else if (!short && st.delay.probes && pendingLateMs < t.block)
     add(
       "info",
       "no-long-delays",
@@ -503,7 +506,7 @@ function analyze(st, config) {
     add(
       "warn",
       "signals-with-local-delay",
-      "At least one stall or renewal failure coincided with a local delay near the configured lock limit. This does not prove a cause or identify the affected worker.",
+      `When a stall or renewal failure arrived, a local timer had reached the renewal margin. Its callback was still pending or ran in the preceding ${signals.lookbackMs} ms. This does not prove the cause or identify the affected worker.`,
       review,
       { signals: observed, thresholdMs: t.lockAtRisk, lookbackMs: signals.lookbackMs },
     );

@@ -317,6 +317,32 @@ test("snapshots are copies that callers cannot use to mutate state", async () =>
   assert.ok(!b.config.defaulted.includes("x"));
 });
 
+test("a pending probe at the renewal margin rules out a below-margin finding", (t) => {
+  let now = 0;
+  let probe;
+  t.mock.method(performance, "now", () => now);
+  t.mock.method(globalThis, "setTimeout", (callback) => {
+    probe = callback;
+    return { unref() {} };
+  });
+  const worker = new EventEmitter();
+  const monitor = createMonitor(fast);
+  monitor.attach(worker);
+  now = 70;
+  probe(); // 60 ms late, above the block threshold but below the 200 ms margin.
+  now = 279.96; // Rounds to 200 ms late but has yet to reach the margin.
+  assert.ok(codes(monitor.snapshot()).includes("delays-below-lock-risk"));
+  now = 280; // Next probe due at 80 ms, still pending as the stall arrives.
+  worker.emit("stalled");
+  const live = monitor.snapshot();
+  assert.equal(live.delay.atOrAbove.lockAtRisk, 0);
+  assert.equal(live.signals.overlap.observed, 1);
+  assert.match(live.findings.find((f) => f.code === "pending-probe").message, /renewal margin/);
+  assert.match(live.findings.find((f) => f.code === "signals-with-local-delay").message, /800 ms/);
+  assert.ok(!codes(live).includes("delays-below-lock-risk"));
+  assert.equal(monitor.stop().delay.atOrAbove.lockAtRisk, 1);
+});
+
 test("a late probe is visible on immediate stop and a signal need not wait for it", () => {
   const worker = new EventEmitter();
   const m = createMonitor({ ...fast, lockDurationMs: 100, lockRenewTimeMs: 50 });
@@ -403,4 +429,32 @@ test("completion of an unknown job cannot erase a paired duration", () => {
   assert.equal(m.stop().jobs.matched, 1);
   assert.equal(m.stop().signals.renewalBatches, 1);
   assert.equal(m.stop().jobs.unpairedStarts, 0);
+});
+
+test("a signal can follow a completed delay by almost the entire lookback", (t) => {
+  let now = 0;
+  let probe;
+  t.mock.method(performance, "now", () => now);
+  t.mock.method(globalThis, "setTimeout", (callback) => {
+    probe = callback;
+    return { unref() {} };
+  });
+  const worker = new EventEmitter();
+  const monitor = createMonitor({ ...fast, stalledIntervalMs: 1_100 });
+  monitor.attach(worker);
+  now = 210;
+  probe();
+  for (let n = 0; n < 150; n++) {
+    now += 10;
+    probe();
+  }
+  worker.emit("stalled");
+  now += 1;
+  worker.emit("stalled");
+  const report = monitor.stop();
+  assert.deepEqual(report.signals.events.map(({ lastRiskAgeMs, evidence }) =>
+    [lastRiskAgeMs, evidence]), [[1500, "observed"], [1501, "absent"]]);
+  const message = report.findings.find((f) => f.code === "signals-with-local-delay").message;
+  assert.match(message, /preceding 1500 ms/);
+  assert.doesNotMatch(message, /coincided/);
 });

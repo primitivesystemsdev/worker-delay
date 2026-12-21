@@ -14,14 +14,14 @@ A stalled job can surface on a healthy worker. Before moving a processor to anot
 | Urgent emails wait behind long jobs without a stall | Measure the wait from enqueue to handler start. If every worker slot is busy, [compare priority with reserving a slot](https://github.com/primitivesystemsdev/examples/blob/main/queue-bridge/RESULTS.md#should-notices-have-their-own-queue). |
 | Worker dies while importing `server-only` | [Trace the entry point](#why-does-my-node-worker-import-server-only) before looking for lock events. |
 
-Already have redacted timing summaries? Read the [BullMQ incident checklist](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.1/skills/node-worker-stalls/SKILL.md) without installing anything.
+Already have redacted timing summaries? Read the [BullMQ incident checklist](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.2/skills/node-worker-stalls/SKILL.md) without installing anything.
 
 ## Try it locally
 
 Use Node 22 or later. This preview uses synthetic events and needs no package installation.
 
 ```sh
-git clone --depth 1 --branch v0.1.1 https://github.com/primitivesystemsdev/worker-delay.git
+git clone --depth 1 --branch v0.1.2 https://github.com/primitivesystemsdev/worker-delay.git
 cd worker-delay
 node demo.mjs
 ```
@@ -32,10 +32,10 @@ Add `--json` for full reports. Run `npm test` for the library checks. To measure
 
 If the worker fails while loading its entry point, it may never run a processor or emit a stall. Start with the import chain. In this example a worker asks for an email subject. An index file also exports a web helper that imports `server-only`.
 
-Use Node 22 or later in a fresh directory. The optional [job-boundary tool](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.1/tools/job-boundary/README.md) is included in the source checkout. It installs a pinned TypeScript parser separately from the worker-delay library.
+Use Node 22 or later in a fresh directory. The optional [job-boundary tool](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.2/tools/job-boundary/README.md) is included in the source checkout. It installs a pinned TypeScript parser separately from the worker-delay library.
 
 ```sh
-git clone --depth 1 --branch v0.1.1 https://github.com/primitivesystemsdev/worker-delay.git worker-imports
+git clone --depth 1 --branch v0.1.2 https://github.com/primitivesystemsdev/worker-delay.git worker-imports
 cd worker-imports/tools/job-boundary
 npm ci --ignore-scripts
 node cli.mjs example/worker/before.ts --root example/worker --at-root src --why server-only
@@ -44,7 +44,7 @@ node cli.mjs example/worker/after.ts --root example/worker --at-root src --why s
 # Exit 0. The worker imports the subject formatter directly.
 ```
 
-A worker can report `ERR_MODULE_NOT_FOUND` without the package and a Client Component error after installing it. [Reproduce both errors](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.1/reproduce/worker-import/README.md) with a static import, a dynamic import and a direct import of the formatter. The test checks startup and the first call with and without code splitting.
+A worker can report `ERR_MODULE_NOT_FOUND` without the package and a Client Component error after installing it. [Reproduce both errors](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.2/reproduce/worker-import/README.md) with a static import, a dynamic import and a direct import of the formatter. The test checks startup and the first call with and without code splitting.
 
 Keep the web guard in place. Confirm the actual worker can load the rebuilt entry. A static import can disappear during bundling and an unresolved dependency can hide others.
 
@@ -52,13 +52,13 @@ The scan reads local JS and TS files without executing them or sending source an
 
 ## Check the worker without editing its code
 
-Does the worker’s main thread pause while jobs wait? Copy [preload.mjs](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.1/examples/preload.mjs) into an application with [v0.1.1 installed](#install-the-library). The source checkout includes the examples. The library archive omits them. Restart one worker with the extra flag. Remove the flag and restart to roll back.
+Does the worker’s main thread pause while jobs wait? Copy [preload.mjs](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.2/examples/preload.mjs) into an application with [v0.1.2 installed](#install-the-library). The source checkout includes the examples. The library archive omits them. Restart one worker with the extra flag. Remove the flag and restart to roll back.
 
 ```sh
 node --import ./preload.mjs ./worker.js
 ```
 
-To leave the application directory untouched, use the file in the v0.1.1 checkout above. Run the worker from its usual working directory with `--import /absolute/path/to/worker-delay/examples/preload.mjs`. Node resolves the library from the checkout.
+To leave the application directory untouched, use the file in the v0.1.2 checkout above. Run the worker from its usual working directory with `--import /absolute/path/to/worker-delay/examples/preload.mjs`. Node resolves the library from the checkout.
 
 Look for `worker-delay.main-window` JSON lines on stderr about every five seconds. Each covers a fresh window. Compare startup with a busy minute. `observedMs` is the actual window length, `probes` counts 20 ms timer samples, `maxLateMs` is the worst timer lateness and `late100ms` counts samples at least 100 ms late. One long pause can produce a single late sample and delay the report itself.
 
@@ -130,23 +130,23 @@ The second command tests the last case with a 30-second deadline, the [default s
 
 ## Install the library
 
-In the Node application that already runs BullMQ, install the pinned [release](https://github.com/primitivesystemsdev/worker-delay/releases/tag/v0.1.1). The package comes directly from GitHub. Commit the lockfile so follow-up installs check the same contents.
+In the Node application that already runs BullMQ, install the pinned [release](https://github.com/primitivesystemsdev/worker-delay/releases/tag/v0.1.2). The package comes directly from GitHub. Commit the lockfile so follow-up installs check the same contents.
 
 ```sh
-npm install --ignore-scripts --save-exact https://github.com/primitivesystemsdev/worker-delay/releases/download/v0.1.1/primitivesystemsdev-worker-delay-0.1.1.tgz
+npm install --ignore-scripts --save-exact https://github.com/primitivesystemsdev/worker-delay/releases/download/v0.1.2/primitivesystemsdev-worker-delay-0.1.2.tgz
 ```
 
 To build from reviewed source instead, run these commands in the cloned repository. Save the absolute path printed by the last line.
 
 ```sh
 npm pack --ignore-scripts
-printf '%s\n' "$PWD/primitivesystemsdev-worker-delay-0.1.1.tgz"
+printf '%s\n' "$PWD/primitivesystemsdev-worker-delay-0.1.2.tgz"
 ```
 
 In your application, replace the sample path with yours.
 
 ```sh
-npm install --ignore-scripts --save-exact /path/to/primitivesystemsdev-worker-delay-0.1.1.tgz
+npm install --ignore-scripts --save-exact /path/to/primitivesystemsdev-worker-delay-0.1.2.tgz
 ```
 
 The package includes ESM and TypeScript declarations. The library works without BullMQ for timer measurements alone. We checked the event integration on BullMQ 5.81.6, 6.7.16 and 6.9.0, each under Node 22.24 and 24.20. Check the events available on your installed version.
@@ -199,7 +199,7 @@ If the worker already starts automatically, attach as early as possible. An in-p
 
 ## Opt in to periodic summaries
 
-Copy [examples/log-worker-delay.ts](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.1/examples/log-worker-delay.ts) beside your worker entry point. Install [the library](#install-the-library) first. The helper is a separate repository example. This Node 24 ESM example uses a worker created with `autorun: false`. Export the worker and its three numeric lock and stall settings from your application, along with your error handler, a nonblocking process logger and the shutdown grace in milliseconds. Use this startup and drain path **instead of** the manual monitor above.
+Copy [examples/log-worker-delay.ts](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.2/examples/log-worker-delay.ts) beside your worker entry point. Install [the library](#install-the-library) first. The helper is a separate repository example. This Node 24 ESM example uses a worker created with `autorun: false`. Export the worker and its three numeric lock and stall settings from your application, along with your error handler, a nonblocking process logger and the shutdown grace in milliseconds. Use this startup and drain path **instead of** the manual monitor above.
 
 The `.ts` import below works when Node 24 runs the source directly. For a JavaScript build with `tsc` and NodeNext, import `"./log-worker-delay.js"` in the TypeScript source or use `--rewriteRelativeImportExtensions` with TypeScript 5.7 or later. Both approaches produce the same `.js` import.
 
@@ -238,7 +238,7 @@ Compare successive rows from the same worker. Counters accumulate across samples
 
 ### Was that maximum from the latest minute?
 
-A worker can still show an 18-second maximum three hours after it recovered. [Compare two cumulative summaries](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.1/examples/COMPARE.md) from the same monitor lifetime. The [local comparison script](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.1/examples/compare-summaries.mjs) reads two JSON records from stdin and reports new delays, stalls and failed renewals. It needs no dependencies or network access.
+A worker can still show an 18-second maximum three hours after it recovered. [Compare two cumulative summaries](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.2/examples/COMPARE.md) from the same monitor lifetime. The [local comparison script](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.2/examples/compare-summaries.mjs) reads two JSON records from stdin and reports new delays, stalls and failed renewals. It needs no dependencies or network access.
 
 Confirm the worker, process and monitor first. A replacement can have larger counters. If you cannot confirm the pair, use the [checklist](#triage-an-incident-from-a-summary) instead. Keep the records private.
 
@@ -255,7 +255,9 @@ Confirm the worker, process and monitor first. A replacement can have larger cou
 
 **Interpretation.** A probe runs about every 20 ms by default. It records how late its callback ran after the deadline. A stall shorter than the interval can go undetected. The warning margin is the configured lock duration minus the renewal setting. This is a heuristic. Actual renewal timing varies, Redis can be slow and the library does not inspect lock TTL. An expired lock never follows from a timer alone.
 
-The lookback for a signal is one lock duration plus one stall-check interval. Detection time can exceed this comparison window. An already overdue probe counts at the signal. A future delay cannot explain a past event.
+The lookback for a signal is one lock duration plus one stall-check interval. Detection time can exceed this comparison window. An overdue timer counts at the signal once it reaches the renewal margin. A future delay cannot explain a past event.
+
+For example, a live snapshot can show an 18,000 ms pending delay, a 15,000 ms renewal margin and zero completed probes at risk. The pending timer already matters to a stall arriving now. Its full delay enters the counters when its callback runs or you call `stop()`. Threshold checks use unrounded times. The displayed `pendingLateMs` rounds to the nearest 0.1 ms.
 
 Each retained signal in `signals.events` includes `lastRiskAgeMs`. It records the time since the most recent probe that reached the renewal margin, measured when the signal arrived. An already overdue probe at that margin contributes zero. A value of `null` means no such probe was seen. For example, a stall reported four seconds after a block can have `evidence: "absent"` with a three-second lookback and `lastRiskAgeMs: 4000`. The earlier block may be unrelated. Check the worker's history before drawing a conclusion.
 
@@ -267,9 +269,9 @@ In a disposable queue with a 600 ms lock and 2,500 ms stall checks, the only wor
 
 ## Triage an incident from a summary
 
-Read the [BullMQ incident checklist](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.1/skills/node-worker-stalls/SKILL.md) directly or explicitly select `node-worker-stalls` in a compatible client. It works with existing metrics. For example, a worker reports a stall with 18 ms of maximum timer lateness and a 500 ms warning margin. Was this the worker that held the lock? Check the previous owner's restart history before moving work to a thread.
+Read the [BullMQ incident checklist](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.2/skills/node-worker-stalls/SKILL.md) directly or explicitly select `node-worker-stalls` in a compatible client. It works with existing metrics. For example, a worker reports a stall with 18 ms of maximum timer lateness and a 500 ms warning margin. Was this the worker that held the lock? Check the previous owner's restart history before moving work to a thread.
 
-The [plugin manifest](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.1/plugin.json) describes one guidance-only skill. To use just the instructions, copy [the skill folder](https://github.com/primitivesystemsdev/worker-delay/tree/v0.1.1/skills/node-worker-stalls) into a skill location your client supports. Remove that copy to roll back. The repository also contains runnable labs. The skill invokes none of them. Check your client's permissions and data handling before sharing even a redacted summary. Keep full reports and credentials private. The skill ships in the v0.1.1 source checkout. Installing the library alone leaves your client unchanged.
+The [plugin manifest](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.2/plugin.json) describes one guidance-only skill. To use just the instructions, copy [the skill folder](https://github.com/primitivesystemsdev/worker-delay/tree/v0.1.2/skills/node-worker-stalls) into a skill location your client supports. Remove that copy to roll back. The repository also contains runnable labs. The skill invokes none of them. Check your client's permissions and data handling before sharing even a redacted summary. Keep full reports and credentials private. The skill ships in the v0.1.2 source checkout. Installing the library alone leaves your client unchanged.
 
 ## API and data handling
 

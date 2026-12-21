@@ -9,6 +9,7 @@
 // Node >= 22, no dependencies. See COMPARE.md.
 
 import { isUtf8 } from "node:buffer";
+import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 export const MAX_INPUT_BYTES = 64 * 1024;
@@ -90,6 +91,17 @@ export function parseRecords(text) {
   return records;
 }
 
+// A probe schedules its successor only after it fires. Late periods
+// cannot overlap. If a new maximum is known, count it once in place of
+// the largest applicable threshold. Round its lower bound down.
+function minimumLateMs(counts, row, includesMax) {
+  const risk = counts.blocksAtRisk;
+  const below = counts.blocksBelowMargin;
+  const threshold = risk ? row.renewalMarginMs : below ? row.blockMs : 0;
+  const extra = includesMax ? Math.max(0, row.maxLateMs - HALF_STEP - threshold) : 0;
+  return risk * row.renewalMarginMs + below * row.blockMs + extra;
+}
+
 function validateRecord(rec, n) {
   const at = `Record ${n}`;
   if (rec === null || typeof rec !== "object" || Array.isArray(rec))
@@ -116,6 +128,8 @@ function validateRecord(rec, n) {
   const broken = [
     [rec.blockMs > rec.renewalMarginMs, "blockMs exceeds renewalMarginMs"],
     [blocks > rec.probes, "more blocks than probes"],
+    [rec.blockMs === rec.renewalMarginMs && rec.blocksBelowMargin > 0, "a block below an equal margin"],
+    [minimumLateMs(rec, rec, true) + rec.pendingLateMs > rec.observedMs + 2 * HALF_STEP, "serial probe delays exceed the monitor lifetime"],
     [rec.overGrace > rec.finished, "overGrace exceeds finished"],
     [classified < rec.stalls, "fewer classified signals than stalls"],
     [rec.renewalFailureCount > 0 && classified === rec.stalls, "failed renewal IDs without a renewal signal"],
@@ -143,8 +157,9 @@ export function compareRecords(a, b) {
     if (b[k] < a[k])
       reject("order-or-reset", `${k} decreased from record 1 to record 2. Cumulative values never decrease within one monitor lifetime. The rows are reversed or come from different lifetimes.`);
 
-  // observedMs is rounded on both rows. Allow another half step each
-  // for the pending gauge at the start and the maximum at the end.
+  // The initial overdue probe may finish in this interval. The final
+  // pending delay uses time too. Allow rounding of the two timestamps
+  // and both pending gauges. The maximum is handled in minimumLateMs.
   const d = Object.fromEntries(COUNTERS.map((k) => [k, b[k] - a[k]]));
   const intervalMs = r1(b.observedMs - a.observedMs);
   const dBlocks = d.blocksBelowMargin + d.blocksAtRisk;
@@ -155,7 +170,8 @@ export function compareRecords(a, b) {
     [d.overGrace > d.finished, "more new overGrace jobs than finished jobs"],
     [dClassified < d.stalls, "fewer new classified signals than new stalls"],
     [d.renewalFailureCount > 0 && dClassified === d.stalls, "new failed renewal IDs without a new renewal signal"],
-    [newMax && b.maxLateMs > intervalMs + a.pendingLateMs + 4 * HALF_STEP, "the new maximum exceeds the elapsed time and the initial pending delay"],
+    [minimumLateMs(d, b, newMax) + b.pendingLateMs > intervalMs + a.pendingLateMs + 4 * HALF_STEP,
+      "serial probe delays exceed the interval and the initial pending delay"],
     [newMax && d.probes === 0, "a new maximum without a new probe"],
     [newMax && b.maxLateMs > b.blockMs + HALF_STEP && dBlocks === 0, "a new maximum above blockMs without a new block"],
     [newMax && b.maxLateMs > b.renewalMarginMs + HALF_STEP && d.blocksAtRisk === 0, "a new maximum above the margin without a new margin block"],
@@ -321,4 +337,17 @@ async function cli() {
   process.exitCode = out.code;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await cli();
+// Early Node 22 releases lack import.meta.main. The entry path may
+// be a symlink, or it may be absent when this module is imported.
+function isMain() {
+  if (import.meta.main !== undefined) return import.meta.main;
+  const entry = process.argv[1];
+  if (!entry) return false;
+  if (pathToFileURL(entry).href === import.meta.url) return true;
+  try {
+    return pathToFileURL(realpathSync(entry)).href === import.meta.url;
+  } catch {
+    return false;
+  }
+}
+if (isMain()) await cli();
