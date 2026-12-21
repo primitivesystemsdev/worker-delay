@@ -88,6 +88,8 @@ The [revised processor](example/after/plan-report-job.ts) reads a tenant-scoped 
 
 For example, with capacity 5 and two SKUs requesting 4 units each, the higher priority SKU gets 4 and the other gets 1. The result records 3 unmet units. Check the same snapshot against both implementations and retry the same version before moving the calculation. For a small job, the local call may already be the best option.
 
+[Check the allocation result locally](example/README.md) before deciding. The optional example compares the same function in the application and a job bundle using synthetic inputs. One extra SKU pushes the result six bytes over the inline limit. The example runs code separately from the scanner.
+
 ## Programmatic use
 
 ```ts
