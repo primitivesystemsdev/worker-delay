@@ -1,0 +1,187 @@
+# Did this BullMQ worker miss a lock renewal?
+
+A stalled job can surface on a healthy worker. Before moving a processor to another thread or extending the lock, check what happened on the event loop that renews it.
+
+**worker-delay** is a local Node.js library. It records timer lateness, listens for BullMQ worker events and compares the two on one monotonic clock. It also flags work that may outlast a deployment's shutdown window. There is no account, telemetry, runtime dependency or new Redis connection. MIT licensed by Agentic Commerce Inc., the company behind [Primitive](https://primitivesystems.dev/).
+
+## Which BullMQ error did you see?
+
+| Symptom | First check |
+| --- | --- |
+| [`job stalled more than allowable limit`](https://bullmq.io/articles/guides/debugging-stuck-bullmq-jobs/) | Find the worker that started the job. A healthy replacement can report a stall. Compare the blocked loop and the takeover in the [local queue lab](#see-a-real-stall-in-a-disposable-queue). |
+| [`could not renew lock for job`](https://github.com/taskforcesh/bullmq/blob/v6.7.16/src/classes/lock-manager.ts#L53-L85) | Check Redis connectivity and worker errors alongside local timer delays. A thrown renewal error can reach the worker's `error` listener without a `lockRenewalFailed` event. |
+| [`Missing lock for job`](https://docs.bullmq.io/guide/troubleshooting) | Check for forced job removal, Redis eviction or lost ownership. Verify the destination before retrying. The [shutdown lab](#did-a-deploy-write-the-same-result-twice) shows how one completed job can leave two rows. |
+
+## Try it locally
+
+Use Node 22 or later. This preview uses synthetic events and needs no package installation.
+
+```sh
+git clone --depth 1 --branch v0.1.0 https://github.com/primitivesystemsdev/worker-delay.git
+cd worker-delay
+node demo.mjs
+```
+
+Add `--json` for full reports. Run `npm test` for the library checks. To measure a running worker, [install the library](#install-the-library) and attach it before processing begins.
+
+## See a real stall in a disposable queue
+
+The optional reproduction needs Docker, npm and a POSIX shell. It downloads two pinned images on first use, binds no host ports and passes no application credentials. It starts a fresh Redis with no external network and runs Node in the same network namespace. Only a disposable child process in that container is interrupted. No changes to your own worker are needed.
+
+```sh
+npm ci --ignore-scripts --prefix reproduce
+sh reproduce/run.sh
+```
+
+The script runs five scenarios, prints one JSON line per scenario and checks the outcomes. A sample run on Node 24.20, BullMQ 6.7.16 and Redis 7.4 gave these results.
+
+| Work in the monitored process | Largest late timer | Local starts | Stall events | Final queue state |
+| --- | ---: | ---: | ---: | --- |
+| Wait on a timer | 20.9 ms | 1 | 0 | Completed |
+| Calculate inline | 1,501.7 ms | 2 | 2 | Failed |
+| Yield between chunks | 14.6 ms | 1 | 0 | Completed |
+| Same calculation in a thread | 5.2 ms | 1 | 0 | Completed |
+| Take over after another process exits | 19.2 ms | 1 | 1 | Completed |
+
+The lab deliberately uses a **900 ms lock**, a 450 ms renewal setting and a 250 ms stall check. Keep your application's settings. The inline, chunked and threaded calculations returned the same integer, but the inline worker lost its lock. In the last row another worker was stopped after claiming the job. A thread in the surviving worker would have done nothing to prevent that interruption.
+
+The smallest repair here is an explicit yield between bounded chunks. In [the reproduction](reproduce/real.mjs) every 64 batches return control to the loop with `await setImmediate()` from `node:timers/promises`. A chain of already-resolved promises can still starve timers. A [published BullMQ incident](https://dearzubair.dev/blog/the-day-our-agent-workflows-started-running-twice/) describes this distinction. Measure the slowest chunk under real contention. Yielding gives timers a turn, but all of the calculation still consumes the same CPU and a process restart still loses in-memory state.
+
+The workload calibrates once and repeats the same number of operations in all three placements. Timing depends on CPU availability. A heavily throttled machine can change the outcomes. Inspect the printed observations if an assertion fails. This tests the failure mechanism. It cannot predict production throughput.
+
+## Does a sandboxed processor help?
+
+Run `sh reproduce/run.sh sandbox` after installing the reproduction dependencies. This is a separate experiment using BullMQ’s own [sandboxed processor](https://docs.bullmq.io/guide/workers/sandboxed-processors). Each [queue](reproduce/sandbox.mjs) gets one job. The same [two-second busy loop](reproduce/burn.cjs) runs inline or in a child process. Each pair repeats three times, with a 750 ms lock, 500 ms checks and one allowed stall. Expect about 30 seconds of CPU work.
+
+In our run, all three inline jobs failed with `job stalled more than allowable limit`. All three child jobs finished on the first start. Here a separate processor gives the worker time to renew the lock. It still shares host resources. Start with low concurrency and check memory and CPU headroom. The script prints every outcome, including unexpected ones.
+
+## Did a nearby delay cause the stall?
+
+After installing the reproduction dependencies, run `sh reproduce/run.sh signals`. Both cases use a 600 ms lock and a 300 ms renewal setting. A bounded `Atomics.wait` pauses the event loop without a CPU spin.
+
+- **Slow scan.** The first call blocks for 870 ms. Stall checks run every 2.5 seconds. The same worker can repeat the job and report `absent` because the earlier delay has aged out of the 3.1-second lookback. Check `stall.lastRiskAgeMs`.
+- **Unrelated delay.** One worker claims the job and closes. After 930 ms, the replacement's event loop pauses for 360 ms before that worker starts. The stall can show `observed` within the 780 ms lookback even though the owner was already gone.
+
+The [lab](reproduce/signals.mjs) checks recovery, the saved result, start counts and a stall signal. The timing and overlap labels can vary. A nearby delay alone cannot establish cause.
+
+## Did a deploy write the same result twice?
+
+Run this after installing the reproduction dependencies above. The lab sends SIGTERM while a real BullMQ job is active. The outgoing process calls [worker.close()](https://docs.bullmq.io/guide/workers/graceful-shutdown). The parent forces it to stop at the deadline if it is still running. The replacement starts after the old worker exits. Check the SQLite rows as well as the queue.
+
+```sh
+sh reproduce/run.sh deploy
+sh reproduce/run.sh deploy-30s
+```
+
+The first command tests four cases with a 1.2-second deadline. The job can finish in the control. In the other three cases, the processor deliberately waits at a known point without blocking its event loop. This exposes the gap between the application commit and the queue acknowledgement.
+
+| Shutdown point | Starts | Stalls on replacement | Final state | Rows in the application |
+| --- | ---: | ---: | --- | ---: |
+| Finish during grace | 1 | 0 | completed | 1 |
+| Stop before write | 2 | 1 | completed | 1 |
+| Stop after write, new identity on retry | 2 | 1 | completed | **2** |
+| Stop after write, reuse operation key | 2 | 1 | completed | **1** |
+
+The second command tests the last case with a 30-second deadline, the [default shutdown delay on Render](https://render.com/docs/deploys). It keeps the same short lab lock (1.8 s) and stall check interval (300 ms). One local run stopped the worker after 30,016 ms. The replacement completed 1,549 ms later and the application still had one row. This measures a local process boundary. Redis timings, deploy overlap and host scheduling will vary in production.
+
+[The processor](reproduce/drain.mjs) saves the operation key, input and result together and rejects changed input for a saved key. The result itself is the receipt. A separate “already processed” check before writing can race. In an application, include the owner, operation type and immutable version in the identity, enforce uniqueness in durable storage and verify the saved input on every replay. The lab only models a local database effect. For email or another external action, check the destination's idempotency and reconciliation support before retrying. The temporary SQLite file survives just long enough for the replacement to read it.
+
+## Install the library
+
+In the Node application that already runs BullMQ, install the pinned [release](https://github.com/primitivesystemsdev/worker-delay/releases/tag/v0.1.0). The package comes directly from GitHub. Commit the lockfile so follow-up installs check the same contents.
+
+```sh
+npm install --ignore-scripts --save-exact https://github.com/primitivesystemsdev/worker-delay/releases/download/v0.1.0/primitivesystemsdev-worker-delay-0.1.0.tgz
+```
+
+To build from reviewed source instead, run these commands in the cloned repository. Save the absolute path printed by the last line.
+
+```sh
+npm pack --ignore-scripts
+printf '%s\n' "$PWD/primitivesystemsdev-worker-delay-0.1.0.tgz"
+```
+
+In your application, replace the sample path with yours.
+
+```sh
+npm install --ignore-scripts --save-exact /path/to/primitivesystemsdev-worker-delay-0.1.0.tgz
+```
+
+The package includes ESM and TypeScript declarations. The library works without BullMQ for timer measurements alone. We checked the event integration on BullMQ 5.81.6, 6.7.16 and 6.9.0, each under Node 22.24 and 24.20. Check the events available on your installed version.
+
+## Attach before the worker takes a job
+
+Create the monitor once at worker startup, outside any request, transaction or job scope. A running timer inherits the current Node.js async context, including data stored with `AsyncLocalStorage`. Call `stop()` when the observation ends.
+
+Use your existing worker, connection, error handler and process supervisor. The example assumes your project exports `connection` and `processor`. Set the measurement thresholds from your own configuration. Install one monitor on each worker you want to inspect, in the same process and thread as the worker that renews the lock.
+
+```js
+import { Worker } from "bullmq";
+import { createMonitor } from "@primitivesystemsdev/worker-delay";
+import { connection, processor } from "./operations.js";
+
+const settings = { lockDuration: 30_000, lockRenewTime: 15_000, stalledInterval: 30_000 };
+const monitor = createMonitor({
+  lockDurationMs: settings.lockDuration,
+  lockRenewTimeMs: settings.lockRenewTime,
+  stalledIntervalMs: settings.stalledInterval,
+  shutdownGraceMs: 30_000, // Replace with the actual supervisor grace period.
+});
+
+const worker = new Worker("operations", processor, {
+  connection, ...settings, autorun: false,
+});
+worker.on("error", (error) => console.error(error.name));
+monitor.attach(worker);
+const running = worker.run();
+running.catch((error) => console.error(error.name));
+
+export function review() {
+  const { findings } = monitor.snapshot();
+  return findings.map(({ code, message, action }) => ({ code, message, action }));
+}
+
+// Call from your existing graceful shutdown path.
+export async function drain() {
+  try {
+    await worker.close();
+    await running;
+  } finally {
+    const report = monitor.stop();
+    for (const item of report.findings) console.log(item.code, item.message);
+  }
+}
+```
+
+If the worker already starts automatically, attach as early as possible. An in-progress job can finish without an observed start. Take a snapshot while working as well as during shutdown. A process killed without warning cannot save its own final report.
+
+## Choose the next check
+
+| Observation | Next step |
+| --- | --- |
+| `signals-with-local-delay` | Compare CPU, garbage collection, synchronous I/O and host scheduling. For confirmed CPU blocking, try yielding between bounded chunks, then compare a bounded thread pool or [sandboxed processor](https://docs.bullmq.io/guide/workers/sandboxed-processors). Keep output checks and retry identity identical. |
+| `signals-without-local-delay` | Check `lastRiskAgeMs` and earlier delays. A stall can surface after multiple checks. Inspect every worker for restarts and resource pressure. Check Redis latency, connectivity and renewal configuration. The process reporting a stall may be different from the one that lost the lock. |
+| `signals-incomplete-history` or `pending-probe` | Observe longer. An early signal can precede the available history. A late timer can still be pending. |
+| `jobs-exceeded-shutdown-grace` | Measure actual drain time with [worker.close()](https://docs.bullmq.io/guide/workers/graceful-shutdown). Test recovery after a partial write. A long job can outlive the grace period even when lock renewals work. |
+| `no-long-delays` with representative volume and no other symptoms | Keep the worker if it meets latency, correctness and recovery requirements. Idle time alone gives little evidence. |
+
+**Interpretation.** A probe runs about every 20 ms by default. It records how late its callback ran after the deadline. A stall shorter than the interval can go undetected. The warning margin is the configured lock duration minus the renewal setting. This is a heuristic. Actual renewal timing varies, Redis can be slow and the library does not inspect lock TTL. An expired lock never follows from a timer alone.
+
+The lookback for a signal is one lock duration plus one stall-check interval. Detection time can exceed this comparison window. An already overdue probe counts at the signal. A future delay cannot explain a past event.
+
+Each retained signal in `signals.events` includes `lastRiskAgeMs`. It records the time since the most recent probe that reached the renewal margin, measured when the signal arrived. An already overdue probe at that margin contributes zero. A value of `null` means no such probe was seen. For example, a stall reported four seconds after a block can have `evidence: "absent"` with a three-second lookback and `lastRiskAgeMs: 4000`. The earlier block may be unrelated. Check the worker's history before drawing a conclusion.
+
+`signals.overlap` counts events across the observation. `signals.lockRenewalFailed` counts affected IDs, including repeated failures. `renewalBatches` counts [locksRenewed callbacks](https://docs.bullmq.io/api/interfaces/v6.WorkerListener.html), regardless of batch size. Never divide these two values to estimate a failure rate.
+
+A zero count for `lockRenewalFailed` can still accompany a lost lock. In [BullMQ 6.7.16](https://github.com/taskforcesh/bullmq/blob/v6.7.16/src/classes/lock-manager.ts#L43-L85), failed IDs returned by a renewal trigger this event. A thrown renewal error goes to the worker’s `error` listener. Keep that handler in place and check your worker logs. In a run of the [slow-scan case](#did-a-nearby-delay-cause-the-stall), the job started twice with two worker errors and zero failed IDs reported.
+
+In a disposable queue with a 600 ms lock and 2,500 ms stall checks, the only worker blocked for 870 ms. BullMQ reported the stall 4.05 to 6.55 seconds after the delayed probe across the six version pairs above. All six signals arrived outside the 3.1-second comparison window. The [stall check](https://github.com/taskforcesh/bullmq/blob/v6.7.16/src/commands/moveStalledJobsToWait-9.lua) first examines jobs marked by a previous pass, then marks active jobs for another check. A [stall event](https://docs.bullmq.io/guide/jobs/stalled) can also come from a different worker. In a separate test, a replacement worker paused after the first worker had already lost its lock. The diagnostic saw an overlap even though the replacement could not have caused the initial loss.
+
+## API and data handling
+
+- `createMonitor(options?)` starts an unreferenced timer. Call `attach(worker)` once. Its return value detaches the listeners without stopping the timer. Use a new monitor for a different worker. No `error` or process signal handler is installed by the library.
+- `snapshot()` returns an independent JSON-compatible report. `stop()` removes listeners, includes an overdue final probe, cancels the timer and returns a stable report. Take snapshots periodically. Copying the retained lists and serializing a full report for every job adds work to the same event loop you are measuring.
+- Durations match `active` and `completed` or `failed` by object identity in a WeakMap. `unpairedStarts` includes ongoing work, delays, lost locks and missing end events. Use your queue to check real concurrency. Utilization groups whole windows with and without job events. These groups cannot apportion CPU time to individual jobs.
+- Defaults include 30 s locks, a half-lock renewal setting, 30 s stall checks and 30 s shutdown grace. `config.defaulted` lists assumptions. The sample warnings default to 60 s and ten matched jobs. See the [types](index.d.ts) for all options and units.
+- At most 360 ten-second windows, 500 delay records and 500 signal records are retained by default. Each record limit is configurable up to 10,000. Older records roll off and `dropped` tracks how many. Counters, maxima and histogram buckets cover the full observation. A report contains timing and workload patterns. Keep it private.
+- The monitor never reads job names, payloads, error messages or ID values. It counts the length of failed ID arrays. It makes no network requests, changes no lock setting and takes no recovery action. Remove the instrumentation to stop measuring. It cannot tell whether a retry committed the same business effect twice. Check the destination's durable records for that.

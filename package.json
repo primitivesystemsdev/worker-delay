@@ -1,0 +1,42 @@
+{
+  "name": "@primitivesystemsdev/worker-delay",
+  "version": "0.1.0",
+  "description": "Compare Node timer delays with BullMQ lock renewal failures, stalls and shutdown time. Local observations only.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.mjs"
+    }
+  },
+  "types": "./index.d.ts",
+  "files": [
+    "index.mjs",
+    "index.d.ts",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "demo": "node demo.mjs"
+  },
+  "license": "MIT",
+  "author": "Agentic Commerce Inc.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/primitivesystemsdev/worker-delay.git"
+  },
+  "keywords": [
+    "bullmq",
+    "redis",
+    "event-loop",
+    "stalled-jobs",
+    "nodejs",
+    "worker-threads"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}
