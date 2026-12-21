@@ -19,7 +19,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test test/*.test.mjs examples/*.test.mjs",
     "demo": "node demo.mjs"
   },
   "license": "MIT",

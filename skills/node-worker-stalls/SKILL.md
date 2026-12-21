@@ -1,6 +1,6 @@
 ---
 name: node-worker-stalls
-description: Use only on explicit request to triage BullMQ stalled jobs, failed lock renewals, slow callbacks or interrupted Node.js worker shutdown from redacted timing summaries. Guidance only.
+description: Use only on explicit request to triage BullMQ stalled jobs, failed lock renewals ("could not renew lock for job"), slow callbacks or interrupted Node.js worker shutdown from redacted timing summaries. Guidance only.
 ---
 
 # Triage a BullMQ worker incident

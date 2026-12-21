@@ -13,6 +13,8 @@ A stalled job can surface on a healthy worker. Before moving a processor to anot
 | [`Missing lock for job`](https://docs.bullmq.io/guide/troubleshooting) | Check for forced job removal, Redis eviction or lost ownership. Verify the destination before retrying. The [shutdown lab](#did-a-deploy-write-the-same-result-twice) shows how one completed job can leave two rows. |
 | Worker dies while importing `server-only` | [Trace the entry point](#why-does-my-node-worker-import-server-only) before looking for lock events. |
 
+Already have redacted timing summaries? Read the [BullMQ incident checklist](https://github.com/primitivesystemsdev/worker-delay/blob/main/skills/node-worker-stalls/SKILL.md) without installing anything.
+
 ## Try it locally
 
 Use Node 22 or later. This preview uses synthetic events and needs no package installation.
@@ -228,6 +230,12 @@ export async function drain() {
 Set `WORKER_DELAY_LOGS=1` at startup to enable one cumulative summary per minute and a best-effort final record. Otherwise the helper starts no timer and attaches no listeners. Call `drain()` from your shutdown handler before flushing the logger. Avoid job or request bindings on the logger. Return asynchronous writes so the helper can skip ticks while a write is pending. It waits up to 250 ms during shutdown for asynchronous writes. It cannot cancel them or bound a synchronous writer.
 
 Compare successive rows from the same worker. Counters accumulate across samples and `maxLateMs` is the maximum since startup. `blocksBelowMargin` counts late probes that crossed the block threshold but stayed below the renewal margin. Check slow callbacks even when stalls are zero.
+
+### Was that maximum from the latest minute?
+
+A worker can still show an 18-second maximum three hours after it recovered. [Compare two cumulative summaries](https://github.com/primitivesystemsdev/worker-delay/blob/main/examples/COMPARE.md) from the same monitor lifetime. The [local comparison script](https://github.com/primitivesystemsdev/worker-delay/blob/main/examples/compare-summaries.mjs) reads two JSON records from stdin and reports new delays, stalls and failed renewals. It needs no dependencies or network access.
+
+Confirm the worker, process and monitor first. A replacement can have larger counters. If you cannot confirm the pair, use the [checklist](#triage-an-incident-from-a-summary) instead. Keep the records private.
 
 ## Choose the next check
 
