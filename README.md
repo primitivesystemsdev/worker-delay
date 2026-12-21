@@ -24,6 +24,22 @@ node demo.mjs
 
 Add `--json` for full reports. Run `npm test` for the library checks. To measure a running worker, [install the library](#install-the-library) and attach it before processing begins.
 
+## Check the worker without editing its code
+
+Does the worker’s main thread pause while jobs wait? Copy [preload.mjs](https://github.com/primitivesystemsdev/worker-delay/blob/main/examples/preload.mjs) into an application with [v0.1.0 installed](#install-the-library). The examples live on the main branch, separate from the release tarball and tag. Restart one worker with the extra flag. Remove the flag and restart to roll back.
+
+```sh
+node --import ./preload.mjs ./worker.js
+```
+
+To leave the application directory untouched, save the same file in the root of the v0.1.0 checkout above. Run the worker from its usual working directory with `--import /absolute/path/to/worker-delay/preload.mjs`. Node resolves the library from the checkout.
+
+Look for `worker-delay.main-window` JSON lines on stderr about every five seconds. Each covers a fresh window. Compare startup with a busy minute. `observedMs` is the actual window length, `probes` counts 20 ms timer samples, `maxLateMs` is the worst timer lateness and `late100ms` counts samples at least 100 ms late. One long pause can produce a single late sample and delay the report itself.
+
+Use a draining stderr sink. Synchronous output can block. Short runs, a blocked loop or a stopped process may produce no line. There is no exit report. The example skips worker threads and processes with a Node IPC channel, including many process managers' workers. Other Node processes launched with the same flags can add their own lines.
+
+Compare recurring pauses with CPU and GC activity. Even a quiet loop can be waiting on Redis. The preload sees no queues, locks or jobs. To correlate events, remove the flag and attach the monitor to the worker that renews the locks.
+
 ## See a real stall in a disposable queue
 
 The optional reproduction needs Docker, npm and a POSIX shell. It downloads two pinned images on first use, binds no host ports and passes no application credentials. It starts a fresh Redis with no external network and runs Node in the same network namespace. Only a disposable child process in that container is interrupted. No changes to your own worker are needed.
@@ -155,10 +171,46 @@ export async function drain() {
 
 If the worker already starts automatically, attach as early as possible. An in-progress job can finish without an observed start. Take a snapshot while working as well as during shutdown. A process killed without warning cannot save its own final report.
 
+## Opt in to periodic summaries
+
+Copy [examples/log-worker-delay.ts](https://github.com/primitivesystemsdev/worker-delay/blob/main/examples/log-worker-delay.ts) beside your worker entry point. Install [the library](#install-the-library) first. The helper is a separate repository example. This Node 24 ESM example uses a worker created with `autorun: false`. Export the worker and its three numeric lock and stall settings from your application, along with your error handler, a nonblocking process logger and the shutdown grace in milliseconds. Use this startup and drain path **instead of** the manual monitor above.
+
+```ts
+import { logWorkerDelay } from "./log-worker-delay.ts";
+import { worker, settings, onWorkerError, logger, shutdownGraceMs } from "./operations.js";
+
+worker.on("error", onWorkerError);
+const finish = logWorkerDelay(worker, row => logger.info(row), {
+  enabled: process.env.WORKER_DELAY_LOGS === "1",
+  monitor: {
+    lockDurationMs: settings.lockDuration,
+    lockRenewTimeMs: settings.lockRenewTime,
+    stalledIntervalMs: settings.stalledInterval,
+    shutdownGraceMs,
+  },
+});
+const running = worker.run();
+void running.catch(onWorkerError);
+
+export async function drain() {
+  try {
+    await worker.close();
+    await running;
+  } finally {
+    await finish();
+  }
+}
+```
+
+Set `WORKER_DELAY_LOGS=1` at startup to enable one cumulative summary per minute and a best-effort final record. Otherwise the helper starts no timer and attaches no listeners. Call `drain()` from your shutdown handler before flushing the logger. Avoid job or request bindings on the logger. Return asynchronous writes so the helper can skip ticks while a write is pending. It waits up to 250 ms during shutdown for asynchronous writes. It cannot cancel them or bound a synchronous writer.
+
+Compare successive rows from the same worker. Counters accumulate across samples and `maxLateMs` is the maximum since startup. `blocksBelowMargin` counts late probes that crossed the block threshold but stayed below the renewal margin. Check slow callbacks even when stalls are zero.
+
 ## Choose the next check
 
 | Observation | Next step |
 | --- | --- |
+| `delays-below-lock-risk` with slow callbacks | Check how long a small unrelated job waits in this queue. Time it from a separate producer. Compare the same input inline and in a bounded worker thread. Stop the probe before any synchronous test-only recomputation and check the destination rows separately. |
 | `signals-with-local-delay` | Compare CPU, garbage collection, synchronous I/O and host scheduling. For confirmed CPU blocking, try yielding between bounded chunks, then compare a bounded thread pool or [sandboxed processor](https://docs.bullmq.io/guide/workers/sandboxed-processors). Keep output checks and retry identity identical. |
 | `signals-without-local-delay` | Check `lastRiskAgeMs` and earlier delays. A stall can surface after multiple checks. Inspect every worker for restarts and resource pressure. Check Redis latency, connectivity and renewal configuration. The process reporting a stall may be different from the one that lost the lock. |
 | `signals-incomplete-history` or `pending-probe` | Observe longer. An early signal can precede the available history. A late timer can still be pending. |
