@@ -21,6 +21,8 @@ try {
   const paths = pack.files.map((item) => item.path);
   assert.ok(paths.includes("src/scan.d.mts"));
   assert.ok(paths.includes("example/after/allocate.ts"));
+  assert.ok(paths.includes("example/README.md"));
+  assert.ok(paths.includes("example/compare-allocation.mjs"));
   assert.ok(paths.includes("example/worker/src/notifications/web.ts"));
   assert.ok(!paths.some((name) => /^(test|scripts|node_modules)\//.test(name)));
   fs.writeFileSync(path.join(temp, "package.json"), '{"private":true,"type":"module"}');
