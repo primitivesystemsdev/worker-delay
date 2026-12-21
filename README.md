@@ -11,6 +11,7 @@ A stalled job can surface on a healthy worker. Before moving a processor to anot
 | [`job stalled more than allowable limit`](https://bullmq.io/articles/guides/debugging-stuck-bullmq-jobs/) | Find the worker that started the job. A healthy replacement can report a stall. Compare the blocked loop and the takeover in the [local queue lab](#see-a-real-stall-in-a-disposable-queue). |
 | [`could not renew lock for job`](https://github.com/taskforcesh/bullmq/blob/v6.7.16/src/classes/lock-manager.ts#L53-L85) | Check Redis connectivity and worker errors alongside local timer delays. A thrown renewal error can reach the worker's `error` listener without a `lockRenewalFailed` event. |
 | [`Missing lock for job`](https://docs.bullmq.io/guide/troubleshooting) | Check for forced job removal, Redis eviction or lost ownership. Verify the destination before retrying. The [shutdown lab](#did-a-deploy-write-the-same-result-twice) shows how one completed job can leave two rows. |
+| Worker dies while importing `server-only` | [Trace the entry point](#why-does-my-node-worker-import-server-only) before looking for lock events. |
 
 ## Try it locally
 
@@ -23,6 +24,26 @@ node demo.mjs
 ```
 
 Add `--json` for full reports. Run `npm test` for the library checks. To measure a running worker, [install the library](#install-the-library) and attach it before processing begins.
+
+## Why does my Node worker import server-only?
+
+If the worker fails while loading its entry point, it may never run a processor or emit a stall. Start with the import chain. In this example a worker asks for an email subject. An index file also exports a web helper that imports `server-only`.
+
+Use Node 22 or later in a fresh directory. The optional [job-boundary tool](tools/job-boundary/README.md) lives on the main branch. It installs a pinned TypeScript parser separately from the worker-delay library.
+
+```sh
+git clone --depth 1 --branch main https://github.com/primitivesystemsdev/worker-delay.git worker-imports
+cd worker-imports/tools/job-boundary
+npm ci --ignore-scripts
+node cli.mjs example/worker/before.ts --root example/worker --at-root src --why server-only
+# Exit 1 is expected. Follow the path through notifications/index.ts to web.ts.
+node cli.mjs example/worker/after.ts --root example/worker --at-root src --why server-only
+# Exit 0. The worker imports the subject formatter directly.
+```
+
+Keep the web guard in place. Confirm the actual worker can load the rebuilt entry. A static import can disappear during bundling and an unresolved dependency can hide others.
+
+The scan reads local JS and TS files without executing them or sending source anywhere. On your own code, choose a small, trusted root. Supply `--at-root src` only if the worker maps `@/` to `src/`. Omit `--why` to see all findings. Review paths and identifiers before sharing a report.
 
 ## Check the worker without editing its code
 
