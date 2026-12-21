@@ -1,0 +1,18 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "worker-delay",
+  "version": "0.1.0",
+  "description": "Triage BullMQ stalls, failed lock renewals and interrupted shutdowns using redacted timing summaries. Guidance only.",
+  "author": {
+    "name": "Agentic Commerce Inc."
+  },
+  "repository": "https://github.com/primitivesystemsdev/worker-delay",
+  "license": "MIT",
+  "keywords": [
+    "bullmq",
+    "worker-stalls",
+    "lock-renewal",
+    "event-loop-delay",
+    "graceful-shutdown"
+  ]
+}

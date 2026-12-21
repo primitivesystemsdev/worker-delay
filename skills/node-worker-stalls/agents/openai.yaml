@@ -1,0 +1,6 @@
+interface:
+  display_name: "BullMQ worker stalls"
+  short_description: "Triage redacted worker timing summaries"
+
+policy:
+  allow_implicit_invocation: false

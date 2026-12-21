@@ -229,6 +229,12 @@ A zero count for `lockRenewalFailed` can still accompany a lost lock. In [BullMQ
 
 In a disposable queue with a 600 ms lock and 2,500 ms stall checks, the only worker blocked for 870 ms. BullMQ reported the stall 4.05 to 6.55 seconds after the delayed probe across the six version pairs above. All six signals arrived outside the 3.1-second comparison window. The [stall check](https://github.com/taskforcesh/bullmq/blob/v6.7.16/src/commands/moveStalledJobsToWait-9.lua) first examines jobs marked by a previous pass, then marks active jobs for another check. A [stall event](https://docs.bullmq.io/guide/jobs/stalled) can also come from a different worker. In a separate test, a replacement worker paused after the first worker had already lost its lock. The diagnostic saw an overlap even though the replacement could not have caused the initial loss.
 
+## Triage an incident from a summary
+
+Read the [BullMQ incident checklist](https://github.com/primitivesystemsdev/worker-delay/blob/main/skills/node-worker-stalls/SKILL.md) directly or explicitly select `node-worker-stalls` in a compatible client. It works with existing metrics. For example, a worker reports a stall with 18 ms of maximum timer lateness and a 500 ms warning margin. Was this the worker that held the lock? Check the previous owner's restart history before moving work to a thread.
+
+The [plugin manifest](https://github.com/primitivesystemsdev/worker-delay/blob/main/plugin.json) describes one guidance-only skill. To use just the instructions, copy [the skill folder](https://github.com/primitivesystemsdev/worker-delay/tree/main/skills/node-worker-stalls) into a skill location your client supports. Remove that copy to roll back. The repository also contains runnable labs. The skill invokes none of them. Check your client's permissions and data handling before sharing even a redacted summary. Keep full reports and credentials private. The skill is separate from the v0.1.0 library release and npm package.
+
 ## API and data handling
 
 - `createMonitor(options?)` starts an unreferenced timer. Call `attach(worker)` once. Its return value detaches the listeners without stopping the timer. Use a new monitor for a different worker. No `error` or process signal handler is installed by the library.
