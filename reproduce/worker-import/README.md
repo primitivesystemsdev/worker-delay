@@ -6,7 +6,7 @@ The process may have no browser at all. A reminder worker imports a formatter fr
 
 ## Reproduce the failure
 
-Use a fresh checkout of the main branch with Node 24 and npm. Run from the repository root.
+Use a fresh checkout of v0.1.1 with Node 24 and npm. Run from the repository root.
 
 ```sh
 npm ci --ignore-scripts --prefix tools/job-boundary
