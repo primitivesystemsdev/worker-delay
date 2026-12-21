@@ -226,3 +226,29 @@ test("the previous overdue timer can account for a new maximum", () => {
   assert.equal(json(lines(start, end)).newMaximum, true);
   rejected(run(SAME, lines(A, { ...STALE, pendingLateMs: 15000000 })), "inconsistent");
 });
+
+test("five serial margin delays need time even when the old maximum is higher", () => {
+  const end = { ...A, observedMs: A.observedMs + 60000, probes: A.probes + 5, blocksAtRisk: 6 };
+  rejected(run(SAME, lines({ ...ENVELOPE, ...A }, end)), "inconsistent-pair");
+  const start = { ...A, pendingLateMs: 16000 };
+  assert.equal(json(lines(start, end)).deltas.blocksAtRisk, 5);
+  rejected(run(SAME, lines(start, { ...end, pendingLateMs: 1200 })), "inconsistent-pair");
+});
+
+test("a new maximum and smaller delays share the same time budget", () => {
+  const end = { ...A, observedMs: A.observedMs + 30000, probes: A.probes + 3,
+    maxLateMs: 29900, blocksAtRisk: 2, blocksBelowMargin: 39 };
+  rejected(run(SAME, lines(A, end)), "inconsistent-pair");
+  assert.equal(json(lines(A, { ...end, maxLateMs: 29500 })).deltas.blocksBelowMargin, 2);
+});
+
+test("the first record must fit its lifetime and allow for rounded gauges", () => {
+  const impossible = { ...A, observedMs: 30000, probes: 4, blocksBelowMargin: 0,
+    blocksAtRisk: 2, maxLateMs: 18000 };
+  rejected(run(SAME, lines(impossible, STALE)), "inconsistent");
+  const equal = { ...A, blockMs: A.renewalMarginMs };
+  rejected(run(SAME, lines(equal, equal)), "inconsistent");
+  const start = { ...A, pendingLateMs: 15000 };
+  const end = { ...A, probes: A.probes + 1, blocksAtRisk: 2 };
+  assert.equal(json(lines(start, end)).deltas.blocksAtRisk, 1);
+});

@@ -8,6 +8,8 @@ Check the worker, process, thread and monitor start in your own records. A host 
 
 The script requires `--same-monitor` to record that assumption. A decreasing counter or a changed threshold can disprove a match. An unrelated worker with higher counters can still pass.
 
+One monitor runs its probes in sequence. For example, five new delays of at least 15 seconds need at least 75 seconds in total. The script rejects those counts in a 60-second gap if the first row has no pending delay, even when both rows show the same old maximum. If the first probe was already 16 seconds overdue, the counts could fit. The check allows for rounding and includes time spent waiting for an overdue probe at the end.
+
 ## Try it
 
 Run from the repository root. This synthetic example puts an 18.3-second delay in the first hour. By hour four the maximum is unchanged. Nine new probes reached 100 ms of lateness and none reached the 15-second renewal margin.
@@ -76,3 +78,16 @@ A delay pending when the first row was taken can finish inside this interval. Th
 A final row belongs second. On shutdown the monitor records a probe only if due. The helper samples `writeErrors` before the final write. Its returned `delivery` value distinguishes a resolved write, failure, timeout or a previous write still in progress. An accepted write can still be lost downstream.
 
 For the next investigation, use the [incident checklist](../skills/node-worker-stalls/SKILL.md). In particular, a stall event can arrive on a replacement worker. Look for the worker that actually held the job.
+
+## Could a quiet parent miss a busy thread?
+
+Yes. Run the following from the root of the checkout on a development machine. It deliberately spins one CPU for about 250 ms twice and needs no queue.
+
+```sh
+node examples/thread-probe.mjs
+node examples/thread-probe.mjs --reverse
+```
+
+Each row samples timer lateness on two separate event loops. During the asynchronous wait, each loop can keep servicing timers. During the CPU cases, look for a pause on the loop doing the work. The other loop can look healthy. The two measurements overlap, but they do not start at exactly the same instant. CPU contention or scheduling can delay both.
+
+A main-thread preload cannot measure a worker thread’s own timers. Put the monitor on the loop responsible for the action you are investigating. A slow processor thread alone does not establish a missed lock renewal on the parent. Check actual renewal and queue events before changing lock settings.
