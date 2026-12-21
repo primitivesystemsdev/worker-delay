@@ -41,6 +41,8 @@ node cli.mjs example/worker/after.ts --root example/worker --at-root src --why s
 # Exit 0. The worker imports the subject formatter directly.
 ```
 
+A worker can report `ERR_MODULE_NOT_FOUND` without the package and a Client Component error after installing it. [Reproduce both errors](reproduce/worker-import/README.md) with a static import, a dynamic import and a direct import of the formatter. The test checks startup and the first call with and without code splitting.
+
 Keep the web guard in place. Confirm the actual worker can load the rebuilt entry. A static import can disappear during bundling and an unresolved dependency can hide others.
 
 The scan reads local JS and TS files without executing them or sending source anywhere. On your own code, choose a small, trusted root. Supply `--at-root src` only if the worker maps `@/` to `src/`. Omit `--why` to see all findings. Review paths and identifiers before sharing a report.
