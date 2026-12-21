@@ -201,6 +201,8 @@ If the worker already starts automatically, attach as early as possible. An in-p
 
 Copy [examples/log-worker-delay.ts](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.1/examples/log-worker-delay.ts) beside your worker entry point. Install [the library](#install-the-library) first. The helper is a separate repository example. This Node 24 ESM example uses a worker created with `autorun: false`. Export the worker and its three numeric lock and stall settings from your application, along with your error handler, a nonblocking process logger and the shutdown grace in milliseconds. Use this startup and drain path **instead of** the manual monitor above.
 
+The `.ts` import below works when Node 24 runs the source directly. For a JavaScript build with `tsc` and NodeNext, import `"./log-worker-delay.js"` in the TypeScript source or use `--rewriteRelativeImportExtensions` with TypeScript 5.7 or later. Both approaches produce the same `.js` import.
+
 ```ts
 import { logWorkerDelay } from "./log-worker-delay.ts";
 import { worker, settings, onWorkerError, logger, shutdownGraceMs } from "./operations.js";
@@ -228,7 +230,9 @@ export async function drain() {
 }
 ```
 
-Set `WORKER_DELAY_LOGS=1` at startup to enable one cumulative summary per minute and a best-effort final record. Otherwise the helper starts no timer and attaches no listeners. Call `drain()` from your shutdown handler before flushing the logger. Avoid job or request bindings on the logger. Return asynchronous writes so the helper can skip ticks while a write is pending. It waits up to 250 ms during shutdown for asynchronous writes. It cannot cancel them or bound a synchronous writer.
+Set `WORKER_DELAY_LOGS=1` at startup to enable one cumulative summary per minute and a best-effort final record. Otherwise the helper starts no timer and attaches no listeners. Avoid job or request bindings on the logger. Return asynchronous writes so the helper can skip ticks while a write is pending. It waits up to 250 ms during shutdown for asynchronous writes. It cannot cancel them or bound a synchronous writer.
+
+In your existing shutdown handler, flush the logger even if `drain()` rejects. For a promise-based flush, use `try { await drain(); } finally { await logger.flush(); }`. Allow time for your own flush separately. If it can also fail, log that failure separately so it cannot hide a worker error. A stalled write can prevent the helper from sending the final record.
 
 Compare successive rows from the same worker. Counters accumulate across samples and `maxLateMs` is the maximum since startup. `blocksBelowMargin` counts late probes that crossed the block threshold but stayed below the renewal margin. Check slow callbacks even when stalls are zero.
 
