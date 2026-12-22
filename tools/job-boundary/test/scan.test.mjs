@@ -206,6 +206,28 @@ test("@/ needs an explicit base under root, even with tsconfig paths", () => {
   assert.ok(!refused.stdout.includes(dir));
 });
 
+test("a re-export under another tsconfig can give @/ a different meaning", () => {
+  const root = fixture({
+    "tsconfig.json": '{"compilerOptions":{"paths":{"@/*":["./worker/src/*"]}}}',
+    "worker/src/job.ts": 'import "@/settings"; import "../../report/src/index.js";',
+    "worker/src/settings.ts": 'export const settings = "worker";',
+    "report/src/index.ts": 'export { settings } from "@/settings";',
+    "report/src/settings.ts": 'export { existsSync as settings } from "node:fs";',
+  });
+  const run = () => scan(path.join(root, "worker/src/job.ts"), { root, atRoot: "worker/src" });
+  const shared = run();
+  assert.equal(shared.reviewRequired, false);
+  fs.writeFileSync(path.join(root, "report/tsconfig.json"), '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}');
+  const separate = run();
+  assert.equal(separate.reviewRequired, true);
+  assert.deepEqual(separate.imports, shared.imports);
+  assert.deepEqual(separate.files, shared.files);
+  assert.deepEqual(at(separate, "uncertain", 1, "alias_project_boundary").map((f) => f.file), ["report/src/index.ts"]);
+  const report = scan(path.join(root, "report/src/index.ts"), { root, atRoot: "report/src" });
+  assert.equal(report.counts.local_files, 1);
+  assert.equal(report.counts.uncertain, 0);
+});
+
 test("a worker can keep the same formatter without loading the web entry", () => {
   const root = path.join(PKG, "example/worker");
   const read = (name) => scan(path.join(root, name + ".ts"), { root, atRoot: "src" });

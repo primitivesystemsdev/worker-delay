@@ -109,6 +109,8 @@ export function scan(entry, { root = process.cwd(), atRoot, limits: input } = {}
       if (resolved.status !== "source") return report(...GAPS[resolved.status]);
       rec.kind = "relative";
       rec.target = resolved.path;
+      if (resolved.crossProject) report("uncertain", "alias_project_boundary",
+        "another tsconfig may map @/ differently. Scan this package with its own --at-root and compare with the worker build.");
       if (resolved.ambiguous) report("uncertain", "ambiguous_import", "multiple resolution options. Check the deployed path against the selected source.");
       if (!queue.has(rec.target)) {
         if (queue.size >= limits.maxFiles) {

@@ -36,6 +36,10 @@ If `@/render` means `src/render` in this project, pass `--at-root src` or use `s
 
 Only the literal `@/` prefix is mapped. The scanner reads no path configuration. Use forward slashes and a path without empty, `.` or `..` segments after the prefix. Mapped sources follow the usual limits, exclusions and ambiguity checks. JSON import records mark the prefix with `alias` and list resolved sources as `relative`.
 
+**Two packages can give `@/settings` different meanings.** One scan applies a single mapping. A re-export from another workspace can point at the worker’s settings in the scan while the build loads a different file.
+
+The scanner flags a mapped source import with `alias_project_boundary` when the importing file and the entry have different nearest `tsconfig.json` locations inside the scan root. It only checks for a config file and keeps your mapping. Identical settings in separate configs can still trigger review. Run the scan again from the importing package with its own `--at-root` and compare the result with the worker build.
+
 | Exit | Meaning |
 | --- | --- |
 | 0 | No visible runtime findings. Explicit type-only declarations are informational. |
