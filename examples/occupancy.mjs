@@ -1,8 +1,8 @@
 // In-process processor occupancy for ONE fixed-concurrency worker.
 //
-// Answers one question: during a recent window, for how many milliseconds
-// were at least `concurrency` processor callbacks outstanding (entered and
-// not yet ended) in this process? It does not observe queue depth, lock or
+// Measure time with at least `concurrency` processor callbacks outstanding.
+// Separately count entries, exits and callbacks spanning the whole window.
+// This does not observe queue depth, lock or
 // reservation state, CPU use, event-loop delay, ability to serve, throughput
 // or other processes, and a high result is not proof of cause.
 //
@@ -80,8 +80,24 @@ export function createOccupancy({ concurrency, maxIntervals, now } = {}) {
     size++;
   }
 
+  // Track actual processor entries independently of queue events and the
+  // bounded timing history. Only a single reader should roll the window.
+  let window = { openAtStart: 0, entered: 0, exited: 0, carried: 0 };
+  function takeActivity() {
+    const report = { ...window, openAtEnd: outstanding };
+    window = {
+      openAtStart: outstanding,
+      entered: 0,
+      exited: 0,
+      carried: outstanding,
+    };
+    return report;
+  }
+
   function enter() {
     const t = read();
+    const startedIn = window;
+    window.entered++;
     outstanding++;
     if (outstanding === concurrency) fullSince = t;
     else if (outstanding > concurrency) faults.overCapacity++;
@@ -97,6 +113,8 @@ export function createOccupancy({ concurrency, maxIntervals, now } = {}) {
         close(fullSince, t);
         fullSince = NaN;
       }
+      window.exited++;
+      if (startedIn !== window) window.carried--;
       outstanding--;
     };
   }
@@ -163,5 +181,5 @@ export function createOccupancy({ concurrency, maxIntervals, now } = {}) {
     return measure(start, to, to - start);
   }
 
-  return { enter, lookback, since };
+  return { enter, lookback, since, takeActivity };
 }

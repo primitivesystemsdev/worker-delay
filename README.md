@@ -13,7 +13,10 @@ A stalled job can surface on a healthy worker. Before moving a processor to anot
 | [`Missing lock for job`](https://docs.bullmq.io/guide/troubleshooting) | Check for forced job removal, Redis eviction or lost ownership. Verify the destination before retrying. The [shutdown lab](#did-a-deploy-write-the-same-result-twice) shows how one completed job can leave two rows. |
 | Urgent emails wait behind long jobs without a stall | [Measure busy handlers alongside timer delays](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.3/examples/OCCUPANCY.md). Priority cannot interrupt a running callback. Check the queue-wide limit even when local slots look free. |
 | Worker dies while importing `server-only` | [Trace the entry point](#why-does-my-node-worker-import-server-only) before looking for lock events. |
+| Timers recovered but this worker still takes no jobs | [Check the queue and the individual worker](https://github.com/primitivesystemsdev/worker-delay/blob/main/examples/OCCUPANCY.md#did-a-job-reach-this-worker). In a paused queue, `paused: 0` can coexist with a waiting job. |
 | Several handlers were active during a pause | [Compare the delay at entry and exit](#which-handler-blocked-the-event-loop). Check background work on the same thread. |
+
+**No new handler starts?** First check whether there was work due and allowed to run. Count callbacks that were already open when the interval began. A peer can finish a job while the worker you are watching remains paused.
 
 Already have redacted timing summaries? Read the [BullMQ incident checklist](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.3/skills/node-worker-stalls/SKILL.md) without installing anything.
 
