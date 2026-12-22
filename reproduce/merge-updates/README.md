@@ -6,7 +6,7 @@ For a binary-only path, merge small groups and repeat on the outputs. Try a work
 
 ## Run the comparison
 
-Use a clean checkout of [main](https://github.com/primitivesystemsdev/worker-delay), Node 22 or 24 and npm. From the repository root, run the following in a separate shell.
+Use a clean checkout of [v0.1.4](https://github.com/primitivesystemsdev/worker-delay/tree/v0.1.4), Node 22 or 24 and npm. From the repository root, run the following in a separate shell.
 
 ```sh
 set -e
