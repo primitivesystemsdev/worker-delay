@@ -610,6 +610,36 @@ test("SQL passed to a supplied client leaves locations without literals", () => 
   assert.doesNotMatch(JSON.stringify(r), /private_table|foo|FOR SHARE|viewer/);
 });
 
+test("tagged SQL on a supplied client or Prisma raw method is located without query text", () => {
+  const root = fixture({
+    "job.ts": [
+      "export async function run(sql: any, db: any, prisma: any, Prisma: any, cols: string[]) {",
+      "  await sql`select id from private_table where id = ${'hidden'}`;",
+      "  await db.sql<Row[]>`  INSERT INTO private_table ${sql({ a: 1 })}`;",
+      "  await (db as any)['sql']`update ${sql('private_table')} set a = 1`;",
+      "  await sql`select ${sql(cols)} from private_table`;",
+      "  await prisma.$queryRaw`SELECT * FROM private_table WHERE id = ${1}`;",
+      "  await prisma.$executeRaw(Prisma.sql`DELETE FROM private_table`);",
+      "  await db.query(SQL`select 1`);",
+      "  const where = sql`and id = ${'hidden'}`;",
+      "  await sql`${where}`; await sql`hello ${'hidden'}`;",
+      "  dedent`select * from private_table`; console.log(`delete from private_table`);",
+      "  await prisma.$queryRaw`select ${process.env.REPORT_SCOPE}, ${'hidden'}`;",
+      "  return [db.sql, sql.unsafe];",
+      "}",
+    ].join("\n"),
+    "plain.js": "const label = `select ${'hidden'} from the list`; html`<p>delete from cart</p>`; css`select { color: red }`;",
+  });
+  const r = scan(path.join(root, "job.ts"), { root });
+  assert.equal(r.reviewRequired, true);
+  assert.deepEqual(at(r, "database", undefined, "sql_tag").map((f) => f.line), [2, 3, 4, 5, 6, 7, 8, 12]);
+  assert.equal(at(r, "database", 7, "sql_tag")[0].column, 28);
+  assert.equal(r.counts.database, 8, "no duplicate sql_call or orm_call findings");
+  assert.equal(at(r, "environment", 12, "env_access").length, 1);
+  assert.doesNotMatch(JSON.stringify(r), /private_table|hidden|cols/);
+  assert.equal(scan(path.join(root, "plain.js"), { root }).reviewRequired, false);
+});
+
 test("locates Prisma-style calls without exposing model names or arguments", () => {
   const root = fixture({ "job.ts": [
     'import type { PrismaClient } from "@prisma/client";',

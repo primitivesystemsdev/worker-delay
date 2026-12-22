@@ -17,7 +17,14 @@ function run(args, cwd = temp, status = 0) {
 }
 
 try {
-  const [pack] = JSON.parse(run([npm, "pack", ...flags, "--json", "--pack-destination", temp], project));
+  const packed = JSON.parse(run([npm, "pack", ...flags, "--json", "--pack-destination", temp], project));
+  // npm 12 keys results by package name. Older npm returns an array.
+  const name = "@primitivesystemsdev/job-boundary";
+  const pack = Array.isArray(packed) ? packed[0] : packed[name];
+  assert.equal(Object.keys(packed).length, 1);
+  assert.equal(pack.name, name);
+  assert.equal(path.basename(pack.filename), pack.filename);
+  assert.ok(pack.filename.endsWith(".tgz"));
   const paths = pack.files.map((item) => item.path);
   assert.ok(paths.includes("src/scan.d.mts"));
   assert.ok(paths.includes("example/after/allocate.ts"));
@@ -26,6 +33,9 @@ try {
   assert.ok(paths.includes("example/worker/src/notifications/web.ts"));
   assert.ok(!paths.some((name) => /^(test|scripts|node_modules)\//.test(name)));
   fs.writeFileSync(path.join(temp, "package.json"), '{"private":true,"type":"module"}');
+  // npm ci can cache the parser tarball without its registry metadata.
+  // Reuse the pinned resolution so a fresh cache works offline too.
+  fs.copyFileSync(path.join(project, "package-lock.json"), path.join(temp, "package-lock.json"));
   run([npm, "install", ...flags, "--prefix", temp, "./" + pack.filename]);
   fs.writeFileSync(path.join(temp, "worker.ts"), 'export * from "./db.js";');
   fs.writeFileSync(path.join(temp, "db.ts"), 'import "pg"; throw new Error("never execute this file");');
