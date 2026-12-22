@@ -27,10 +27,10 @@ If both scopes are open, check that polling started, that a job was eligible and
 
 ### Reproduce six quiet intervals
 
-Use a fresh checkout of `main` with npm and Docker. This [lab](../reproduce/pickup.mjs) and the new activity counts were added after v0.1.3. It runs BullMQ 6.7.16 on Node 24.20.0 with disposable Redis on private loopback. Use a standalone directory outside any npm workspace.
+Use a fresh checkout of `v0.1.4` with npm and Docker. The [lab](../reproduce/pickup.mjs) runs BullMQ 6.7.16 on Node 24.20.0 with disposable Redis on private loopback. Use a standalone directory outside any npm workspace.
 
 ```sh
-git clone --depth 1 --branch main https://github.com/primitivesystemsdev/worker-delay.git worker-pickup
+git clone --depth 1 --branch v0.1.4 https://github.com/primitivesystemsdev/worker-delay.git worker-pickup
 cd worker-pickup
 npm ci --ignore-scripts --prefix reproduce
 sh reproduce/run.sh pickup
@@ -51,7 +51,7 @@ The table reports both pause flags, job counts and original handler activity **b
 
 ## Reproduce the wait
 
-Use the [v0.1.3 source checkout](../README.md#try-it-locally) with Docker and npm. Run from the repository root. The [lab](../reproduce/capacity.mjs) runs BullMQ against a disposable Redis with no published ports. The npm package omits these files.
+Use the [v0.1.4 source checkout](../README.md#try-it-locally) with Docker and npm. Run from the repository root. The [lab](../reproduce/capacity.mjs) runs BullMQ against a disposable Redis with no published ports. The npm package omits these files.
 
 ```sh
 npm ci --ignore-scripts --prefix reproduce
@@ -120,7 +120,7 @@ A callback can finish before BullMQ finishes acknowledging the job. This probe c
 
 ## Count callbacks across intervals
 
-With the `main` version of [occupancy.mjs](occupancy.mjs), use the same `enter()` and `finally` shown above. Keep the original processor signature. BullMQ 6.7.16 [checks the declared parameter count](https://github.com/taskforcesh/bullmq/blob/v6.7.16/src/classes/worker.ts) to decide whether to supply the cancellation signal.
+With the `v0.1.4` version of [occupancy.mjs](occupancy.mjs), use the same `enter()` and `finally` shown above. Keep the original processor signature. BullMQ 6.7.16 [checks the declared parameter count](https://github.com/taskforcesh/bullmq/blob/v6.7.16/src/classes/worker.ts) to decide whether to supply the cancellation signal.
 
 Call `busy.takeActivity()` from one monitoring callback. Each call starts a new interval. The first covers the time since creation. `lookback()` and `since()` leave these counters alone.
 
