@@ -94,9 +94,15 @@ export interface Snapshot {
     maxLateMs: number;
     meanLateMs: number;
     utilization: number;
+    /** Observed active, completed or failed during this window. Null if detached at sample time. */
     jobEvent: boolean | null;
   }[];
-  blocks: { endMs: number; lateMs: number; jobEvent: boolean | null }[];
+  blocks: {
+    endMs: number;
+    lateMs: number;
+    /** Same events since the last probe. False can occur while a processor is running. */
+    jobEvent: boolean | null;
+  }[];
   dropped: { windows: number; blocks: number; signals: number };
   jobs: {
     attached: boolean;

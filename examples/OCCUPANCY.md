@@ -42,6 +42,12 @@ Notice wait runs from just before `queue.add` to handler entry, including transp
 
 ## Measure one worker
 
+**Use the wrapper below for an in-process function processor.** All calls must share the same counter. If you pass a file or URL to BullMQ, each sandbox has separate state. A counter inside one child process or worker thread cannot report how busy its siblings are.
+
+In a four-slot test, we held four handlers together at a barrier, then waited 380 ms before returning. The inline counter saw all four. In both sandbox modes, every local counter saw one handler and reported `fullMs: 0` with concurrency set to four. All four handlers were busy. This happened in three runs per mode on both BullMQ 5.81.6 and 6.7.16 with Node 24.20.0.
+
+For sandboxes, compare handler start and finish intervals on a common timeline, with known clock precision and coverage across children. If you have only a parent worker trace, label its intervals as job activity. Dispatch and acknowledgement can extend those intervals. Do not treat zero in one sandbox as proof of a free slot.
+
 Copy [occupancy.mjs](occupancy.mjs) from this checkout. It uses no packages, timers, queue listeners or job data. Start it before the first job. Use a fresh instance for each worker and a fixed concurrency. In an async processor, include every call, including retries. The `await` inside `try` keeps the interval open until the operation settles.
 
 ```js

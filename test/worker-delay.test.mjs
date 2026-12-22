@@ -105,7 +105,7 @@ test("blocked: a delay above lockDuration", async () => {
   assert.equal(snap.delay.histogram.counts.length, snap.delay.histogram.boundsMs.length + 1);
 });
 
-test("delays while no job is in flight are not attributed to the processor", async () => {
+test("a block without nearby worker events has jobEvent false", async () => {
   const worker = new EventEmitter();
   const m = createMonitor(fast);
   m.attach(worker);
@@ -116,6 +116,21 @@ test("delays while no job is in flight are not attributed to the processor", asy
   const finding = snap.findings.find((f) => f.code === "delay-may-expire-locks");
   assert.ok(finding);
   assert.equal(snap.blocks[0].jobEvent, false);
+});
+
+test("a processor can block between probes without a new job event", async () => {
+  const worker = new EventEmitter();
+  const m = createMonitor(fast);
+  m.attach(worker);
+  const job = {};
+  worker.emit("active", job);
+  await sleep(40);
+  spin(300);
+  await sleep(40);
+  worker.emit("completed", job);
+  const snap = m.stop();
+  assert.equal(snap.jobs.matched, 1);
+  assert.ok(snap.blocks.some((b) => b.lateMs >= 250 && b.jobEvent === false));
 });
 
 test("signal with only a partial lookback stays inconclusive", async () => {
