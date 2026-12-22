@@ -6,11 +6,12 @@ case "${1:-timers}" in
   timers) set -- real.mjs ;;
   sandbox) set -- sandbox.mjs ;;
   signals) set -- signals.mjs ;;
+  observer) set -- observer.mjs ;;
   capacity) set -- capacity.mjs ;;
   capacity-repeat) set -- capacity.mjs 6 ;;
   deploy) set -- drain.mjs ;;
   deploy-30s) set -- drain.mjs 30s ;;
-  *) echo "Usage: sh reproduce/run.sh [timers|sandbox|signals|capacity|capacity-repeat|deploy|deploy-30s]" >&2; exit 2 ;;
+  *) echo "Usage: sh reproduce/run.sh [timers|sandbox|signals|observer|capacity|capacity-repeat|deploy|deploy-30s]" >&2; exit 2 ;;
 esac
 node_image=node:24.20.0-bookworm-slim@sha256:ba849c60be29959425b8734d57b8b4b7d56f98edd9504c9af091d5281095a71e
 redis_image=redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
