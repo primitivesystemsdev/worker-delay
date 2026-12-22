@@ -52,11 +52,32 @@ function resemblesStatement(arg) {
     expr = unwrap(expr.left);
   }
   const prefix = ts.isStringLiteralLike(expr) ? expr.text : ts.isTemplateExpression(expr) ? expr.head.text : "";
-  const head = prefix.slice(0, 384).trimStart();
+  return statementLike(prefix);
+}
+const statementLimit = 384;
+function statementLike(prefix) {
+  const head = prefix.slice(0, statementLimit).trimStart();
   return /^(?:insert\s+into|delete\s+from|merge\s+into|(?:create|alter|drop)\s+table)\b/i.test(head) ||
     /^select\s+(?:[0-9*$]|[\s\S]*\bfrom\b)/i.test(head) ||
     /^update\s+\S+\s+set\b/i.test(head) ||
     /^(?:begin|commit|rollback)\s*;?\s*$/i.test(head);
+}
+
+// A tag can build a query without executing it. Match only the literal
+// parts, using a placeholder for each expression. The normal traversal
+// still checks expressions separately for other dependencies.
+const sqlTags = new Set(["sql", "SQL", "$queryRaw", "$executeRaw"]);
+function sqlTag(node) {
+  const tag = unwrap(node.tag);
+  if (!sqlTags.has(ts.isIdentifier(tag) ? tag.text : key(tag))) return false;
+  const template = node.template;
+  if (!ts.isTemplateExpression(template)) return statementLike(template.text ?? "");
+  let text = template.head.text.slice(0, statementLimit);
+  for (const span of template.templateSpans) {
+    if (text.length >= statementLimit) break;
+    text += " $ " + span.literal.text.slice(0, statementLimit - text.length);
+  }
+  return statementLike(text);
 }
 
 // Common Prisma clients and Wasp job contexts can be injected without
@@ -238,6 +259,9 @@ export function analyze(name, text, report, dependency) {
       return;
     }
     if (ts.isCallExpression(node)) call(node);
+    else if (ts.isTaggedTemplateExpression(node)) {
+      if (sqlTag(node)) emit(node, "database", "sql_tag", "uses a SQL-like tagged template. Check where the query runs.");
+    }
     else if (member(node)) checkMember(node);
     else if (meta(node) && !member(node.parent) && !(ts.isVariableDeclaration(node.parent) && ts.isObjectBindingPattern(node.parent.name))) {
       emit(node, "local_files", "module_location", "uses module metadata or location");
