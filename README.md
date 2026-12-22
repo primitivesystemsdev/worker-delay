@@ -98,6 +98,32 @@ For a short local reproduction, read `monitor.snapshot().delay.pendingLateMs` im
 
 The example keeps a [CPU profile](https://nodejs.org/api/inspector.html#cpu-profiler) in memory and counts samples whose top frame is in the script. A function can be inlined into its caller. Sample counts vary, include measurement overhead and give no proof of lock loss. Repeat the same workload after changing one suspect operation.
 
+### How often should a Node worker yield?
+
+Try the lookup change first. With 32 large orders mixed into 4,064 small ones, a callback waited 4.6 ms when we yielded every 128 orders. Put the 32 large orders first and it waited 139 ms. Indexing the same prices brought the wait down to 2.2 ms, including the time to build the index.
+
+Run the [batch comparison](https://github.com/primitivesystemsdev/worker-delay/blob/main/examples/yield-cost.mjs) from the same checkout of `main`. Node 22 or later is enough.
+
+```sh
+node examples/yield-cost.mjs
+```
+
+Every run checks all 4,096 invoices against an independent price formula. The orders contain 65,536 line items. One `setImmediate` callback queues just before billing starts. Its wait measures how soon other work gets a turn. The longest turn measures the largest uninterrupted section observed during billing.
+
+| Order layout and policy | Total ms | Callback wait ms | Longest turn ms | Orders/s |
+| --- | ---: | ---: | ---: | ---: |
+| Spread, scan all at once | 148.5 | 148.6 | 148.5 | 27,575 |
+| Spread, yield every 128 | 147.8 | 4.6 | 5.4 | 27,724 |
+| Spread, yield after each order | 156.1 | 4.3 | 5.9 | 26,253 |
+| Large first, yield every 128 | 148.4 | 138.8 | 138.7 | 27,606 |
+| Large first, check 4 ms between orders | 151.2 | 4.5 | 5.4 | 27,107 |
+| First 32 in one call, same time check | 157.8 | 148.0 | 147.9 | 25,985 |
+| Large first, index and run inline | 2.2 | 2.2 | 2.2 | 1,868,791 |
+
+One CPU, Node 24.20.0. Each column shows its own median over four rounds with a rotating start, after one warm-up. Node 22.24.0 also showed the wait rising from 4.5 to 137.8 ms at 128 orders. These are synthetic local timings. Your data, host load and lookup rules matter.
+
+If the scan must stay, compare time between yields on the largest inputs while checking throughput. A 4 ms budget can only act when a call returns. Split long calls or isolate the calculation if other callbacks still wait too long. Measure real queue wait and lock renewals separately.
+
 ## See a real stall in a disposable queue
 
 The optional reproduction needs Docker, npm and a POSIX shell. It downloads two pinned images on first use, binds no host ports and passes no application credentials. It starts a fresh Redis with no external network and runs Node in the same network namespace. Only a disposable child process in that container is interrupted. No changes to your own worker are needed.
