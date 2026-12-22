@@ -122,14 +122,27 @@ export function sourceTree(entry, root, limits, atRoot) {
     }
   }
 
+  // Compare enclosing projects for explicit @/ mappings. Only check for a
+  // config entry. Never read it, follow links or search above the scan root.
+  const configDirs = new Map([[".", "."]]);
+  function configDir(dir) {
+    if (!configDirs.has(dir)) {
+      const config = inspect(path.posix.join(dir, "tsconfig.json"));
+      configDirs.set(dir, config.status === "missing" ? configDir(path.posix.dirname(dir)) : dir);
+    }
+    return configDirs.get(dir);
+  }
+
   function resolve(from, spec) {
     if (spec.length > 1024 || INVALID.test(spec) || /[?#%]/.test(spec)) return { status: "unsupported" };
     let dir = path.posix.dirname(from);
+    let crossProject = false;
     if (spec.startsWith("@/")) {
       if (atRoot === undefined) return { status: "unmapped_alias" };
       spec = spec.slice(2);
       // Reject navigation before join can collapse a skipped component.
       if (spec.split("/").some((part) => !part || part === "." || part === "..")) return { status: "unsupported" };
+      crossProject = configDir(dir) !== configDir(path.posix.dirname(entryRel));
       dir = atRoot;
     }
     const rel = path.posix.join(dir, spec).replace(/\/$/, "");
@@ -162,7 +175,7 @@ export function sourceTree(entry, root, limits, atRoot) {
     const suffix = path.posix.extname(target);
     if (DECLARATION.test(target)) return { status: "declaration" };
     if (!SOURCE.includes(suffix)) return { status: "asset", suffix };
-    return { status: "source", path: target, ambiguous: candidates.length > 1 || manifest };
+    return { status: "source", path: target, crossProject, ambiguous: candidates.length > 1 || manifest };
   }
 
   return { entry: entryRel, read, resolve };
