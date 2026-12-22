@@ -12,7 +12,7 @@ A single worker cannot explain a whole queue. More than one condition can hold a
 
 ## Reproduce the wait
 
-Use a checkout of the current main branch with Docker and npm. The [lab](../reproduce/capacity.mjs) runs BullMQ against a disposable Redis with no published ports. The code here is a source example, outside the v0.1.2 archive.
+Use the [v0.1.3 source checkout](../README.md#try-it-locally) with Docker and npm. Run from the repository root. The [lab](../reproduce/capacity.mjs) runs BullMQ against a disposable Redis with no published ports. The npm package omits these files.
 
 ```sh
 npm ci --ignore-scripts --prefix reproduce

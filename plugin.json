@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "worker-delay",
-  "version": "0.1.2",
-  "description": "Triage BullMQ stalls, failed lock renewals and interrupted shutdowns using redacted timing summaries. Guidance only.",
+  "version": "0.1.3",
+  "description": "Triage BullMQ stalls, delayed starts, failed lock renewals and interrupted shutdowns using redacted timing summaries. Guidance only.",
   "author": {
     "name": "Agentic Commerce Inc."
   },
