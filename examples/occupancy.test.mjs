@@ -248,3 +248,41 @@ test("roundoff cannot report more than the interval", () => {
   });
   assert.equal(c.since(-Number.MAX_VALUE).valid, false);
 });
+
+test("handler entries distinguish new work from callbacks spanning multiple windows", () => {
+  const { occupancy: busy } = setup();
+  const first = busy.enter();
+  assert.deepEqual(busy.takeActivity(), {
+    openAtStart: 0,
+    entered: 1,
+    exited: 0,
+    carried: 0,
+    openAtEnd: 1,
+  });
+  assert.deepEqual(busy.takeActivity(), {
+    openAtStart: 1,
+    entered: 0,
+    exited: 0,
+    carried: 1,
+    openAtEnd: 1,
+  });
+  const next = busy.enter();
+  first();
+  first(); // duplicate end cannot settle a second callback
+  busy.lookback(100);
+  assert.deepEqual(busy.takeActivity(), {
+    openAtStart: 1,
+    entered: 1,
+    exited: 1,
+    carried: 0,
+    openAtEnd: 1,
+  });
+  next();
+  assert.deepEqual(busy.takeActivity(), {
+    openAtStart: 1,
+    entered: 0,
+    exited: 1,
+    carried: 0,
+    openAtEnd: 0,
+  });
+});

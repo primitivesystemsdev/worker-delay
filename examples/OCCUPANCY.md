@@ -10,6 +10,45 @@
 
 A single worker cannot explain a whole queue. More than one condition can hold at once.
 
+## Did a job reach this worker?
+
+A queue can be open while one of its workers stays paused. Check both states on the **affected instance**. These read-only calls are separate observations, so they may disagree during a transition.
+
+```js
+const queuePaused = await queue.isPaused();
+const localPaused = worker.isPaused();
+const running = worker.isRunning();
+const counts = await queue.getJobCounts("waiting", "paused", "active");
+```
+
+Use the queue flag for the queue-wide pause. On BullMQ 6.7.16 and 6.8.0 we observed a globally paused queue with a running worker and one ordinary job. The job stayed in `waiting` and the `paused` count was **zero**. The [pause command](https://github.com/taskforcesh/bullmq/blob/v6.7.16/src/commands/pause-7.lua) sets a metadata flag. The counts describe jobs.
+
+If both scopes are open, check that polling started, that a job was eligible and that local and global capacity allowed it to run. A [worker event](https://github.com/taskforcesh/bullmq/blob/v6.7.16/src/classes/worker.ts#L969-L1028) can precede an early exit. Count entries inside the processor. Leave intentional pauses in place. After an authorized resume, verify that the affected worker actually handles a new job.
+
+### Reproduce six quiet intervals
+
+Use a fresh checkout of `main` with npm and Docker. This [lab](../reproduce/pickup.mjs) and the new activity counts were added after v0.1.3. It runs BullMQ 6.7.16 on Node 24.20.0 with disposable Redis on private loopback. Use a standalone directory outside any npm workspace.
+
+```sh
+git clone --depth 1 --branch main https://github.com/primitivesystemsdev/worker-delay.git worker-pickup
+cd worker-pickup
+npm ci --ignore-scripts --prefix reproduce
+sh reproduce/run.sh pickup
+```
+
+All six cases record zero new entries on the original worker during a 200 ms observation. For each pending job the lab then changes one condition and checks which handler returned the result.
+
+| Case | Why was the interval quiet? | What happens next? |
+| --- | --- | --- |
+| idle | No work arrived. | Nothing runs. |
+| busy | A callback has been awaiting a promise since before the interval. | The original worker takes the next job when the callback returns. |
+| before-run | Redis is ready but polling has never started. | Calling `run()` starts processing. |
+| global | The worker resumed. The queue is paused. | Resuming the queue releases the job. |
+| local | The queue resumed. The worker is paused. | Resuming the worker releases the job. |
+| peer | The original worker is still paused. | Starting a peer completes the job while the original stays paused. |
+
+The table reports both pause flags, job counts and original handler activity **before** that final change. Only `probeHandler` describes the outcome after it. Timer lateness covers the setup too. The experiment uses controlled pauses on one Redis instance. It cannot diagnose a connection outage or predict cluster recovery.
+
 ## Reproduce the wait
 
 Use the [v0.1.3 source checkout](../README.md#try-it-locally) with Docker and npm. Run from the repository root. The [lab](../reproduce/capacity.mjs) runs BullMQ against a disposable Redis with no published ports. The npm package omits these files.
@@ -78,3 +117,15 @@ const recent = busy.lookback(10_000);
 For one notice, call `busy.since(sentAt)` **before** entering its handler only if the producer timestamp uses this same monotonic time origin. A BullMQ wall-clock timestamp, a different host's clock or another process's `performance.now()` is unsuitable. For separate services, use local windows alongside independently measured queue latency. Keep identities and payloads out of the measurements.
 
 A callback can finish before BullMQ finishes acknowledging the job. This probe cannot tell whether another worker could have accepted it. To remove the probe, restore the original processor and stop sampling.
+
+## Count callbacks across intervals
+
+With the `main` version of [occupancy.mjs](occupancy.mjs), use the same `enter()` and `finally` shown above. Keep the original processor signature. BullMQ 6.7.16 [checks the declared parameter count](https://github.com/taskforcesh/bullmq/blob/v6.7.16/src/classes/worker.ts) to decide whether to supply the cancellation signal.
+
+Call `busy.takeActivity()` from one monitoring callback. Each call starts a new interval. The first covers the time since creation. `lookback()` and `since()` leave these counters alone.
+
+* `openAtStart` counts attempts already in progress. `carried` counts how many of those remained open through the whole interval.
+* `entered` and `exited` count handler entries and exits during the interval, including retries and errors. An exit says nothing about a committed result or queue acknowledgement.
+* `openAtEnd` equals `openAtStart + entered - exited`. One new start and one exit can leave this count unchanged. Check `carried` to tell whether an earlier attempt finished.
+
+Use a fresh counter after a restart. Keep the scope to one worker and process with every callback instrumented.
