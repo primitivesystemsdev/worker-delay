@@ -217,7 +217,7 @@ export function compareRecords(a, b) {
     `Job endings observed: ${d.finished}. Of the matched jobs, ${d.overGrace} ran at least as long as the shutdown grace period. Some may have started before the interval.`,
   ];
   if (!dClassified)
-    signals.push("This worker saw no stall or failed renewal between samples. Check the original worker and Redis logs before ruling out a lost lock.");
+    signals.push("The monitor recorded no stalled or lockRenewalFailed events between samples. Check the original worker's error logs and Redis logs before ruling out a lost lock.");
   else
     signals.push(`Stall events: ${d.stalls}. Failed renewal IDs including repeats: ${d.renewalFailureCount}. Of ${dClassified} signals, ${d.signalsNearDelay} had a nearby delay at or above the margin, ${d.signalsWithoutNearbyDelay} had none and ${d.signalsIncomplete} had incomplete history. A stall can concern another worker. Proximity does not show cause.`);
 

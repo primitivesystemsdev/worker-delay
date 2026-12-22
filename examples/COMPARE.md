@@ -28,7 +28,7 @@ Monitor interval 10800019.5 ms (rounded). Record 2 is a periodic row.
 9 of 535600 probes completed between the rows were at least 100 ms late. None reached 15000 ms (renewalMarginMs).
 maxLateMs stayed at 18342.7 ms. That value can predate the first sample. The exact maximum between samples is unknown.
 Job endings observed: 12890. Of the matched jobs, 0 ran at least as long as the shutdown grace period. Some may have started before the interval.
-This worker saw no stall or failed renewal between samples. Check the original worker and Redis logs before ruling out a lost lock.
+The monitor recorded no stalled or lockRenewalFailed events between samples. Check the original worker's error logs and Redis logs before ruling out a lost lock.
 Periodic samples skipped while an earlier write was pending: 1.
 Missing intermediate rows do not change the differences in cumulative counters. Downstream log loss is invisible here.
 
@@ -77,7 +77,7 @@ A delay pending when the first row was taken can finish inside this interval. Th
 
 A final row belongs second. On shutdown the monitor records a probe only if due. The helper samples `writeErrors` before the final write. Its returned `delivery` value distinguishes a resolved write, failure, timeout or a previous write still in progress. An accepted write can still be lost downstream.
 
-For the next investigation, use the [incident checklist](../skills/node-worker-stalls/SKILL.md). In particular, a stall event can arrive on a replacement worker. Look for the worker that actually held the job.
+The monitor counts each `stalled` or `lockRenewalFailed` event as one signal. An empty list of failed IDs still adds one signal. A thrown renewal error can reach the worker's `error` listener without adding any signal. A replacement can report a stall, so use the [incident checklist](../skills/node-worker-stalls/SKILL.md) to find the original worker and check its error logs for the same interval.
 
 ## Could a quiet parent miss a busy thread?
 
