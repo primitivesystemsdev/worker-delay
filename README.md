@@ -185,25 +185,34 @@ The second command tests the last case with a 30-second deadline, the [default s
 
 ## Install the library
 
-Check `npm --version` and your team's package policy first. The GitHub URL below works with npm 11.19.0 defaults. [npm 12](https://docs.npmjs.com/cli/v12/using-npm/config/#allow-remote) rejects it by default with `EALLOWREMOTE`. If archive dependencies are restricted, keep that policy and [try the source demo](#try-it-locally) without installing a package.
+Check `npm --version` and your team's package policy first. [npm 12](https://docs.npmjs.com/cli/v12/using-npm/config/#allow-remote) rejects a direct GitHub tarball URL by default with `EALLOWREMOTE`. If your project cannot use archives, [run the source demo](#try-it-locally) without installing anything.
 
-In the Node application that already runs BullMQ, install the pinned [release](https://github.com/primitivesystemsdev/worker-delay/releases/tag/v0.1.3). The package comes directly from GitHub. Commit the lockfile so follow-up installs check the same contents.
+### Build the package from reviewed source
+
+Use this path if your team permits [local package archives](https://docs.npmjs.com/cli/v12/using-npm/config/#allow-file) in the application repository. We checked it with npm 11.19.0 and 12.2.3 on Node 24.20.0.
+
+Review the [v0.1.3 checkout](#try-it-locally) at [`73dbd1d`](https://github.com/primitivesystemsdev/worker-delay/commit/73dbd1d9a699baa06cba243a764a338d63284907). From your application's package root, replace the last argument below with the path to that clean checkout. Check that the archive below does not already exist in `vendor/`.
+
+```sh
+mkdir -p vendor
+npm pack --ignore-scripts --pack-destination ./vendor "/path/to/worker-delay"
+shasum -a 256 vendor/primitivesystemsdev-worker-delay-0.1.3.tgz
+```
+
+Compare the digest with [SHA256SUMS](https://github.com/primitivesystemsdev/worker-delay/releases/download/v0.1.3/SHA256SUMS). Stop on a mismatch. The release archive has SHA-256 `60e8bcc9dcfcf67c5a3a25d7572cdde4ae3a6e5aac5851deec0567aebb02c9d5`.
+
+```sh
+npm install --ignore-scripts --save-exact ./vendor/primitivesystemsdev-worker-delay-0.1.3.tgz
+```
+
+Check that the dependency starts with `file:vendor/`. Include the archive, `package.json` and `package-lock.json` in the same change. Check that Git tracks the archive even if your project ignores `*.tgz`. A path outside the project can work locally and fail with `ENOENT` on a teammate's machine. Verify with `npm ci --ignore-scripts` in a clean checkout.
+
+### Install from the GitHub release
+
+If your project already allows remote archives, npm 11.19.0 can install the [pinned release](https://github.com/primitivesystemsdev/worker-delay/releases/tag/v0.1.3) directly. Commit the updated manifest and lockfile.
 
 ```sh
 npm install --ignore-scripts --save-exact https://github.com/primitivesystemsdev/worker-delay/releases/download/v0.1.3/primitivesystemsdev-worker-delay-0.1.3.tgz
-```
-
-To build from reviewed source instead, run these commands in the cloned repository. Save the absolute path printed by the last line.
-
-```sh
-npm pack --ignore-scripts
-printf '%s\n' "$PWD/primitivesystemsdev-worker-delay-0.1.3.tgz"
-```
-
-In your application, replace the sample path with yours.
-
-```sh
-npm install --ignore-scripts --save-exact /path/to/primitivesystemsdev-worker-delay-0.1.3.tgz
 ```
 
 The package includes ESM and TypeScript declarations. The library works without BullMQ for timer measurements alone. We checked the event integration on BullMQ 5.81.6, 6.7.16 and 6.9.0, each under Node 22.24 and 24.20. Check the events available on your installed version.
