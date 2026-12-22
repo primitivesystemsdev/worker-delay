@@ -13,6 +13,7 @@ A stalled job can surface on a healthy worker. Before moving a processor to anot
 | [`Missing lock for job`](https://docs.bullmq.io/guide/troubleshooting) | Check for forced job removal, Redis eviction or lost ownership. Verify the destination before retrying. The [shutdown lab](#did-a-deploy-write-the-same-result-twice) shows how one completed job can leave two rows. |
 | Urgent emails wait behind long jobs without a stall | [Measure busy handlers alongside timer delays](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.3/examples/OCCUPANCY.md). Priority cannot interrupt a running callback. Check the queue-wide limit even when local slots look free. |
 | Worker dies while importing `server-only` | [Trace the entry point](#why-does-my-node-worker-import-server-only) before looking for lock events. |
+| Several handlers were active during a pause | [Compare the delay at entry and exit](#which-handler-blocked-the-event-loop). Check background work on the same thread. |
 
 Already have redacted timing summaries? Read the [BullMQ incident checklist](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.3/skills/node-worker-stalls/SKILL.md) without installing anything.
 
@@ -69,6 +70,33 @@ Use a draining stderr sink. Synchronous output can block. Short runs, a blocked 
 With Node cluster, a quiet line can come from the primary while a worker is blocked. Check which process created the BullMQ Worker. If it uses IPC, [attach the monitor there](#attach-before-the-worker-takes-a-job) and keep each process’s summaries separate.
 
 Compare recurring pauses with CPU and GC activity. Even a quiet loop can be waiting on Redis. The preload sees no queues, locks or jobs. To correlate events, remove the flag and attach the monitor to the worker that renews the locks.
+
+## Which handler blocked the event loop?
+
+Two handlers were active when a timer ran 304 ms late. The receipt handler started its calculation 304 ms late and added less than a millisecond. Moving that handler to another thread would leave the expensive work in place.
+
+Run the [overlap example](https://github.com/primitivesystemsdev/worker-delay/blob/main/examples/overlap.mjs) from a fresh checkout of `main` with Node 22 or later. It was added after v0.1.3. No install, Redis or real jobs are needed.
+
+```sh
+git clone --depth 1 https://github.com/primitivesystemsdev/worker-delay.git worker-overlap
+cd worker-overlap
+node examples/overlap.mjs
+```
+
+An invoice handler and a background audit each look up 24,000 prices. Both must return the same expected total. The receipt handler shares their thread. One run on Node 24.20.0 gave these results in milliseconds.
+
+| Where the table scan runs | Worst timer delay | Largest increase during invoice work | Largest increase during audit | CPU samples in this script |
+| --- | ---: | ---: | ---: | ---: |
+| Invoice | 304.1 | 302.1 | 1.6 | 219 |
+| Background audit | 303.9 | 2.0 | 301.6 | 205 |
+| Invoice, yielding every 128 orders | 6.5 | 3.6 | 2.3 | 210 |
+| Both use an index | 4.1 | 1.7 | 1.8 | 3 |
+
+Yielding lets timers run while the scans continue. Indexing the unique prices with a `Map` removes the repeated scans. Check duplicate-key semantics before trying that change on your data.
+
+For a short local reproduction, read `monitor.snapshot().delay.pendingLateMs` immediately before and after **one synchronous operation**. The example records the entry reading and the largest increase for each label. Never span an `await`. A timer that isn't due yet can miss short operations. Snapshot copying, garbage collection and CPU contention can all contribute to the increase.
+
+The example keeps a [CPU profile](https://nodejs.org/api/inspector.html#cpu-profiler) in memory and counts samples whose top frame is in the script. A function can be inlined into its caller. Sample counts vary, include measurement overhead and give no proof of lock loss. Repeat the same workload after changing one suspect operation.
 
 ## See a real stall in a disposable queue
 
@@ -156,6 +184,8 @@ The second command tests the last case with a 30-second deadline, the [default s
 [The processor](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.3/reproduce/drain.mjs) saves the operation key, input and result together and rejects changed input for a saved key. The result itself is the receipt. A separate “already processed” check before writing can race. In an application, include the owner, operation type and immutable version in the identity, enforce uniqueness in durable storage and verify the saved input on every replay. The lab only models a local database effect. For email or another external action, check the destination's idempotency and reconciliation support before retrying. The temporary SQLite file survives just long enough for the replacement to read it.
 
 ## Install the library
+
+Check `npm --version` and your team's package policy first. The GitHub URL below works with npm 11.19.0 defaults. [npm 12](https://docs.npmjs.com/cli/v12/using-npm/config/#allow-remote) rejects it by default with `EALLOWREMOTE`. If archive dependencies are restricted, keep that policy and [try the source demo](#try-it-locally) without installing a package.
 
 In the Node application that already runs BullMQ, install the pinned [release](https://github.com/primitivesystemsdev/worker-delay/releases/tag/v0.1.3). The package comes directly from GitHub. Commit the lockfile so follow-up installs check the same contents.
 
