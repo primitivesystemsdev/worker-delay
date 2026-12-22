@@ -8,7 +8,7 @@ A stalled job can surface on a healthy worker. Before moving a processor to anot
 
 | Symptom | First check |
 | --- | --- |
-| [`job stalled more than allowable limit`](https://bullmq.io/articles/guides/debugging-stuck-bullmq-jobs/) | Find the worker that started the job. A healthy replacement can report a stall. Compare the blocked loop and the takeover in the [local queue lab](#see-a-real-stall-in-a-disposable-queue). |
+| [`job stalled more than allowable limit`](https://bullmq.io/articles/guides/debugging-stuck-bullmq-jobs/) | Find the worker that started the job. A healthy replacement can report a stall. [Check whether the original handler could still be running](#did-the-original-worker-exit-or-keep-running). |
 | [`could not renew lock for job`](https://github.com/taskforcesh/bullmq/blob/v6.7.16/src/classes/lock-manager.ts#L53-L85) | Check Redis connectivity and worker errors alongside local timer delays. A thrown renewal error can reach the worker's `error` listener without a `lockRenewalFailed` event. |
 | [`Missing lock for job`](https://docs.bullmq.io/guide/troubleshooting) | Check for forced job removal, Redis eviction or lost ownership. Verify the destination before retrying. The [shutdown lab](#did-a-deploy-write-the-same-result-twice) shows how one completed job can leave two rows. |
 | Urgent emails wait behind long jobs without a stall | [Measure busy handlers alongside timer delays](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.3/examples/OCCUPANCY.md). Priority cannot interrupt a running callback. Check the queue-wide limit even when local slots look free. |
@@ -66,6 +66,8 @@ Look for `worker-delay.main-window` JSON lines on stderr about every five second
 
 Use a draining stderr sink. Synchronous output can block. Short runs, a blocked loop or a stopped process may produce no line. There is no exit report. The example skips worker threads and processes with a Node IPC channel, including many process managers' workers. Other Node processes launched with the same flags can add their own lines.
 
+With Node cluster, a quiet line can come from the primary while a worker is blocked. Check which process created the BullMQ Worker. If it uses IPC, [attach the monitor there](#attach-before-the-worker-takes-a-job) and keep each process’s summaries separate.
+
 Compare recurring pauses with CPU and GC activity. Even a quiet loop can be waiting on Redis. The preload sees no queues, locks or jobs. To correlate events, remove the flag and attach the monitor to the worker that renews the locks.
 
 ## See a real stall in a disposable queue
@@ -98,6 +100,29 @@ The workload calibrates once and repeats the same number of operations in all th
 Run `sh reproduce/run.sh sandbox` after installing the reproduction dependencies. This is a separate experiment using BullMQ’s own [sandboxed processor](https://docs.bullmq.io/guide/workers/sandboxed-processors). Each [queue](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.3/reproduce/sandbox.mjs) gets one job. The same [two-second busy loop](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.3/reproduce/burn.cjs) runs inline or in a child process. Each pair repeats three times, with a 750 ms lock, 500 ms checks and one allowed stall. Expect about 30 seconds of CPU work.
 
 In our run, all three inline jobs failed with `job stalled more than allowable limit`. All three child jobs finished on the first start. Here a separate processor gives the worker time to renew the lock. It still shares host resources. Start with low concurrency and check memory and CPU headroom. The script prints every outcome, including unexpected ones.
+
+## Did the original worker exit or keep running?
+
+**A completed job can still have a handler running in another process.** In this [QueueEvents lab](https://github.com/primitivesystemsdev/worker-delay/blob/main/reproduce/observer.mjs), the original handler reads its own job state from Redis just before returning. A separate process observes transitions and runs the replacement.
+
+This case was added after v0.1.3. Use a fresh source checkout with Docker running. The script starts disposable Redis with no host port.
+
+```sh
+git clone --depth 1 https://github.com/primitivesystemsdev/worker-delay.git worker-observer
+cd worker-observer
+npm ci --ignore-scripts --prefix reproduce
+sh reproduce/run.sh observer
+```
+
+| Original handler | Selected queue events | State read inside the original handler |
+| --- | --- | --- |
+| Waits asynchronously for one second | active → completed | `active` |
+| Blocks the event loop for 1.6 seconds | active → stalled → active → completed | `completed` |
+| Process exits during the job | active → stalled → active → completed | No read |
+
+With BullMQ 6.7.16 and a 600 ms lock, all three local repetitions showed the same event names and field names for the two recoveries. The replacement reported the stall in both. Reading `processedBy` after completion showed only the replacement. The lab also checks the owner before starting the replacement. Timing varies. A slow host can miss this ordering and fail the check.
+
+For a real incident, capture which process took the job, its event-loop delay and whether it exited. Check the destination before repeating any effect. A state read can race with another worker. Use a unique operation key or a conditional write at the destination.
 
 ## Did a nearby delay cause the stall?
 
