@@ -124,6 +124,10 @@ One CPU, Node 24.20.0. Each column shows its own median over four rounds with a 
 
 If the scan must stay, compare time between yields on the largest inputs while checking throughput. A 4 ms budget can only act when a call returns. Split long calls or isolate the calculation if other callbacks still wait too long. Measure real queue wait and lock renewals separately.
 
+### Why does /health time out during a Yjs merge?
+
+In a [local Yjs comparison](https://github.com/primitivesystemsdev/worker-delay/blob/main/reproduce/merge-updates/README.md), a health request waited 9 seconds while the worker merged 4,096 small updates one at a time. Applying the batch in one document transaction brought the median response to 9 ms. Check how you need to handle deleted content first. The example also compares binary merges, yielding and a warm thread. It installs its own dependencies in a separate directory.
+
 ## See a real stall in a disposable queue
 
 The optional reproduction needs Docker, npm and a POSIX shell. It downloads two pinned images on first use, binds no host ports and passes no application credentials. It starts a fresh Redis with no external network and runs Node in the same network namespace. Only a disposable child process in that container is interrupted. No changes to your own worker are needed.

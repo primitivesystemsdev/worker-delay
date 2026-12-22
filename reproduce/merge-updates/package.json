@@ -1,0 +1,8 @@
+{
+  "name": "worker-merge-updates-reproduction",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "dependencies": { "yjs": "13.6.33" },
+  "scripts": { "test": "node check.mjs" }
+}
