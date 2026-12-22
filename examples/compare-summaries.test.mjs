@@ -59,6 +59,19 @@ test("stale maximum: unchanged maxLateMs is reported as possibly old, not curren
   });
 });
 
+test("a quiet interval describes recorded events and points to the original worker's errors", () => {
+  const input = lines(A, STALE);
+  const message = json(input).signals[1];
+  assert.match(message, /The monitor recorded no stalled or lockRenewalFailed events between samples/);
+  assert.match(message, /original worker's error logs and Redis logs/);
+  assert.ok(run(SAME, input).stdout.includes(message));
+
+  // An empty lockRenewalFailed array adds one signal but no failed IDs.
+  const event = json(lines(A, { ...STALE, signalsWithoutNearbyDelay: 1 }));
+  assert.equal(event.deltas.renewalFailureCount, 0);
+  assert.match(event.signals[1], /Of 1 signal/);
+});
+
 test("new maximum and signals in the interval are reported without causal claims", () => {
   const B = { ...A, observedMs: 3660013.1, probes: 181373, finished: 4281, maxLateMs: 21877.3,
     blocksBelowMargin: 39, blocksAtRisk: 2, stalls: 3, renewalFailureCount: 1, signalsNearDelay: 4 };
