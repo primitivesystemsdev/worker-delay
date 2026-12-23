@@ -1,0 +1,184 @@
+name: Publish worker-delay
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Verify only or publish the verified archive
+        type: choice
+        required: true
+        options: [verify, publish]
+      expected_sha:
+        description: Reviewed main commit (40 lowercase hex characters)
+        type: string
+        required: true
+      expected_version:
+        description: Reviewed package version
+        type: string
+        required: true
+      expected_integrity:
+        description: Reviewed tarball integrity (sha512- followed by base64)
+        type: string
+        required: true
+
+permissions: {}
+concurrency:
+  group: npm-worker-delay-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_REPO: primitivesystemsdev/worker-delay
+  RELEASE_REPO_ID: '1505191331'
+  PACKAGE: '@primitivesystemsdev/worker-delay'
+  VERSION: '0.1.5'
+  ARCHIVE: primitivesystemsdev-worker-delay-0.1.5.tgz
+  NODE_VERSION: '24.20.0'
+  NPM_VERSION: '11.19.0'
+  MODE: ${{ inputs.mode }}
+  EXPECTED_SHA: ${{ inputs.expected_sha }}
+  EXPECTED_VERSION: ${{ inputs.expected_version }}
+  EXPECTED_INTEGRITY: ${{ inputs.expected_integrity }}
+  GIT_TERMINAL_PROMPT: '0'
+  NPM_CONFIG_USERCONFIG: /dev/null
+  NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Require a fresh manual dispatch at the reviewed main commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_REPOSITORY" == "$RELEASE_REPO" && "$GITHUB_REPOSITORY_ID" == "$RELEASE_REPO_ID" ]]
+          [[ "$GITHUB_ACTOR_ID" == 34851861 && "$GITHUB_ACTOR" == h-gunasekara && "$GITHUB_TRIGGERING_ACTOR" == "$GITHUB_ACTOR" ]]
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_WORKFLOW_REF" == "$RELEASE_REPO/.github/workflows/publish.yml@refs/heads/main" ]]
+          [[ "$MODE" == verify || "$MODE" == publish ]]
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$EXPECTED_SHA" && "$GITHUB_WORKFLOW_SHA" == "$EXPECTED_SHA" ]]
+          [[ "$EXPECTED_VERSION" == "$VERSION" && "$EXPECTED_INTEGRITY" =~ ^sha512-[A-Za-z0-9+/]{86}==$ ]]
+          [[ "$(git ls-remote --refs "https://github.com/$RELEASE_REPO.git" refs/heads/main | cut -f1)" == "$EXPECTED_SHA" ]]
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+
+      - name: Pack the five reviewed files and test without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_SHA" ]]
+          [[ "$(node -v)" == "v$NODE_VERSION" && "$(npm -v)" == "$NPM_VERSION" ]]
+          stage="$RUNNER_TEMP/worker-delay-input"
+          out="$RUNNER_TEMP/worker-delay-output"
+          mkdir "$stage" "$out"
+          for file in LICENSE README.md index.d.ts index.mjs package.json; do
+            git show "$EXPECTED_SHA:$file" > "$stage/$file"
+            chmod 0644 "$stage/$file"
+          done
+          (
+            cd "$stage"
+            node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs'
+          const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
+          if (pkg.name !== process.env.PACKAGE || pkg.version !== process.env.VERSION ||
+              pkg.repository?.url !== 'git+https://github.com/' + process.env.RELEASE_REPO + '.git' ||
+              JSON.stringify(pkg.publishConfig) !== '{"access":"public"}') process.exit(1)
+          NODE
+            npm pack --offline --ignore-scripts --pack-destination "$out"
+          )
+          tarball="$out/$ARCHIVE"
+          [[ -f "$tarball" && ! -L "$tarball" ]]
+          printf '%s\n' package/{LICENSE,README.md,index.d.ts,index.mjs,package.json} > "$out/allowed.txt"
+          tar -tzf "$tarball" | LC_ALL=C sort > "$out/files.txt"
+          diff -u "$out/allowed.txt" "$out/files.txt"
+          actual="sha512-$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)"
+          [[ "$actual" == "$EXPECTED_INTEGRITY" ]]
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP" TMPDIR="$RUNNER_TEMP" \
+            node --test --test-concurrency=1 test/*.test.mjs examples/*.test.mjs
+          tar -xzf "$tarball" -C "$out"
+          cd "$out/package"
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import { EventEmitter } from 'node:events'
+          import { createMonitor, SCHEMA } from '@primitivesystemsdev/worker-delay'
+          const worker = new EventEmitter()
+          const monitor = createMonitor()
+          try {
+            monitor.attach(worker)
+            const job = { id: 'synthetic' }
+            worker.emit('active', job)
+            worker.emit('lockRenewalFailed', [job.id])
+            worker.emit('completed', job)
+            const report = monitor.snapshot()
+            assert.equal(report.schema, SCHEMA)
+            assert.equal(report.jobs.matched, 1)
+            assert.equal(report.signals.lockRenewalFailed, 1)
+          } finally {
+            monitor.stop()
+          }
+          assert.deepEqual(worker.eventNames(), [])
+          console.log('Packed monitor recorded the completed job and renewal failure, then detached.')
+          NODE
+          [[ "sha512-$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)" == "$EXPECTED_INTEGRITY" ]]
+          printf 'Verified %s@%s at %s\n%s\n' "$PACKAGE" "$VERSION" "$EXPECTED_SHA" "$actual"
+
+      - name: Save the verified tarball
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: worker-delay-release
+          path: ${{ runner.temp }}/worker-delay-output/${{ env.ARCHIVE }}
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  publish:
+    needs: verify
+    if: >-
+      inputs.mode == 'publish' && github.event_name == 'workflow_dispatch' &&
+      github.run_attempt == '1' && github.ref == 'refs/heads/main' &&
+      github.actor_id == '34851861' && github.repository_id == '1505191331' &&
+      needs.verify.outputs.artifact != ''
+    environment: npm-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/worker-delay-received
+          digest-mismatch: error
+
+      - name: Recheck live main and publish exactly the reviewed bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$MODE" == publish && "$GITHUB_RUN_ATTEMPT" == 1 && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$GITHUB_SHA" == "$EXPECTED_SHA" && "$EXPECTED_VERSION" == "$VERSION" ]]
+          [[ "$(node -v)" == "v$NODE_VERSION" && "$(npm -v)" == "$NPM_VERSION" ]]
+          tarball="$RUNNER_TEMP/worker-delay-received/$ARCHIVE"
+          [[ -f "$tarball" && ! -L "$tarball" ]]
+          actual="sha512-$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)"
+          [[ "$actual" == "$EXPECTED_INTEGRITY" ]]
+          [[ "$(git ls-remote --refs "https://github.com/$RELEASE_REPO.git" refs/heads/main | cut -f1)" == "$EXPECTED_SHA" ]]
+          npm publish "$tarball" --ignore-scripts --access public --registry=https://registry.npmjs.org/ --provenance

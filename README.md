@@ -22,7 +22,48 @@ Already have redacted timing summaries? Read the [BullMQ incident checklist](htt
 
 ## Try it locally
 
-Already installed the library? Start with [the worker example](#install-the-library). The demo, tests and queue labs run from the source checkout below. The small package includes only the monitor, types, README, license and package metadata.
+### Install the library
+
+Use Node.js 22 or later. Install the package in your project directory.
+
+```sh
+npm install --ignore-scripts --save-exact @primitivesystemsdev/worker-delay
+```
+
+The package contains the ESM monitor, TypeScript declarations, README, license and `package.json`. It has no CLI. The demo, tests and queue labs live in the [source checkout](#run-the-source-demo). You can also [install from a pinned archive](#install-from-an-archive).
+
+### Can a job exceed its shutdown window while timers keep running?
+
+Save this as `check-worker.mjs` in the same directory. It uses Node's event emitter to stand in for a worker. You don't need BullMQ or Redis.
+
+```js
+import { EventEmitter } from "node:events";
+import { setTimeout as wait } from "node:timers/promises";
+import { createMonitor } from "@primitivesystemsdev/worker-delay";
+
+const worker = new EventEmitter();
+const monitor = createMonitor({ shutdownGraceMs: 50 });
+monitor.attach(worker);
+
+const job = {};
+worker.emit("active", job);
+await wait(100);
+worker.emit("completed", job);
+
+const { jobs, delay } = monitor.stop();
+console.log({
+  matched: jobs.matched,
+  overShutdownGrace: jobs.overShutdownGrace,
+  durationMs: jobs.maxDurationMs,
+  maxLateMs: delay.maxLateMs,
+});
+```
+
+Run `node check-worker.mjs`. Expect `matched: 1` and `overShutdownGrace: 1`. The job waits about 100 ms. Node can run the monitor’s timer during the wait, so `maxLateMs` can be much smaller. Change `shutdownGraceMs` to 500 and run it again. If the job finishes in under 500 ms, the count drops to zero.
+
+This compares the whole job with a sample grace period. It doesn't simulate a shutdown or a lost lock. For a live queue, [attach before the worker takes a job](#attach-before-the-worker-takes-a-job) and use your supervisor's actual grace period.
+
+### Run the source demo
 
 Use Node 22 or later. This preview uses synthetic events and needs no package installation.
 
@@ -216,15 +257,15 @@ The second command tests the last case with a 30-second deadline, the [default s
 
 [The processor](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.4/reproduce/drain.mjs) saves the operation key, input and result together and rejects changed input for a saved key. The result itself is the receipt. A separate “already processed” check before writing can race. In an application, include the owner, operation type and immutable version in the identity, enforce uniqueness in durable storage and verify the saved input on every replay. The lab only models a local database effect. For email or another external action, check the destination's idempotency and reconciliation support before retrying. The temporary SQLite file survives just long enough for the replacement to read it.
 
-## Install the library
+## Install from an archive
 
-Check `npm --version` and your team's package policy first. [npm 12](https://docs.npmjs.com/cli/v12/using-npm/config/#allow-remote) rejects a direct GitHub tarball URL by default with `EALLOWREMOTE`. If your project cannot use archives, [run the source demo](#try-it-locally) without installing anything.
+Check `npm --version` and your team's package policy first. [npm 12](https://docs.npmjs.com/cli/v12/using-npm/config/#allow-remote) rejects a direct GitHub tarball URL by default with `EALLOWREMOTE`. If your project cannot use archives, [run the source demo](#run-the-source-demo) without installing anything.
 
 ### Build the package from reviewed source
 
 Use this path if your team permits [local package archives](https://docs.npmjs.com/cli/v12/using-npm/config/#allow-file) in the application repository. We checked it with npm 11.19.0 and 12.2.3 on Node 24.20.0.
 
-Review the [v0.1.4 checkout](#try-it-locally). Compare `git rev-parse HEAD` there with the commit on the [release page](https://github.com/primitivesystemsdev/worker-delay/releases/tag/v0.1.4). From your application's package root, replace the last argument below with the path to that clean checkout. Check that the archive below does not already exist in `vendor/`.
+Review the [v0.1.4 checkout](#run-the-source-demo). Compare `git rev-parse HEAD` there with the commit on the [release page](https://github.com/primitivesystemsdev/worker-delay/releases/tag/v0.1.4). From your application's package root, replace the last argument below with the path to that clean checkout. Check that the archive below does not already exist in `vendor/`.
 
 ```sh
 mkdir -p vendor
@@ -339,7 +380,7 @@ Compare successive rows from the same worker. Counters accumulate across samples
 
 A worker can still show an 18-second maximum three hours after it recovered. [Compare two cumulative summaries](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.4/examples/COMPARE.md) from the same monitor lifetime. The [local comparison script](https://github.com/primitivesystemsdev/worker-delay/blob/v0.1.4/examples/compare-summaries.mjs) reads two JSON records from stdin. It reports new delays and observed worker events. A thrown renewal error can leave the failed ID counter at zero.
 
-Confirm the worker, process and monitor first. A replacement can have larger counters. If you cannot confirm the pair, use the [checklist](#triage-an-incident-from-a-summary) instead. Keep the records private. From the [source checkout](#try-it-locally), run this with the earlier row first. The comparison needs no packages or network.
+Confirm the worker, process and monitor first. A replacement can have larger counters. If you cannot confirm the pair, use the [checklist](#triage-an-incident-from-a-summary) instead. Keep the records private. From the [source checkout](#run-the-source-demo), run this with the earlier row first. The comparison needs no packages or network.
 
 ```sh
 node examples/compare-summaries.mjs --same-monitor < /path/to/two-rows.ndjson
